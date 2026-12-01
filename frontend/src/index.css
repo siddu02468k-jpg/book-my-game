@@ -102,3 +102,22 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #22c55e;
 }
+
+/* Stadium Anamorphic Flare Sweep */
+@keyframes flare {
+  0% {
+    transform: translateX(-150%);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(350%);
+    opacity: 0;
+  }
+}
+
+.animate-flare {
+  animation: flare 1.2s ease-out forwards;
+}
