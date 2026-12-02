@@ -3,11 +3,14 @@ export interface User {
   name: string;
   email: string;
   phone?: string;
+  phoneVerified?: boolean;
   role: 'player' | 'owner' | 'admin';
   avatarUrl?: string;
   authProvider?: 'local' | 'google';
   googleId?: string;
   emailVerified?: boolean;
+  lastLoginAt?: string;
+  loginCount?: number;
 }
 
 export interface SavedAccount {

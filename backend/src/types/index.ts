@@ -4,12 +4,29 @@ export interface User {
   email: string;
   passwordHash?: string;
   phone?: string;
+  phoneVerified?: boolean;
   avatarUrl?: string;
   role: 'player' | 'owner' | 'admin';
   authProvider?: 'local' | 'google';
   googleId?: string;
   emailVerified?: boolean;
+  lastLoginAt?: string;
+  loginCount?: number;
   createdAt: string;
+}
+
+export interface LoginRecord {
+  id: string;
+  userId: string;
+  email: string;
+  phone: string;
+  role: 'player' | 'owner' | 'admin';
+  googleId?: string;
+  verifiedByGoogle: boolean;
+  verifiedByPhoneOtp: boolean;
+  loggedInAt: string;
+  ipAddress?: string;
+  userAgent?: string;
 }
 
 export interface Sport {

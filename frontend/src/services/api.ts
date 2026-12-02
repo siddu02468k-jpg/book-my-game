@@ -171,67 +171,19 @@ class ApiService {
     }
   }
 
-  // Auth & OTP
-  public async sendOtp(email: string, purpose: 'register' | 'login' | 'reset_password' = 'register'): Promise<{ message: string; previewCode?: string; retryAfter?: number }> {
-    const res = await this.request<{ success: boolean; message: string; previewCode?: string; retryAfter?: number }>('/api/auth/send-otp', {
-      method: 'POST',
-      body: JSON.stringify({ email, purpose }),
-    });
-    return res;
+  // Auth (Official Google Sign-In)
+  public async getAuthConfig(): Promise<{ googleClientId: string; googleConfigured: boolean }> {
+    const res = await this.request<{
+      success: boolean;
+      data: { googleClientId: string; googleConfigured: boolean };
+    }>('/api/auth/config');
+    return res.data;
   }
 
-  public async verifyOtp(email: string, code: string, purpose: 'register' | 'login' | 'reset_password' = 'register'): Promise<{ message: string }> {
-    const res = await this.request<{ success: boolean; message: string }>('/api/auth/verify-otp', {
-      method: 'POST',
-      body: JSON.stringify({ email, code, purpose }),
-    });
-    return res;
-  }
-
-  public async resetPassword(email: string, otp: string, newPassword: string): Promise<{ message: string }> {
-    const res = await this.request<{ success: boolean; message: string }>('/api/auth/reset-password', {
-      method: 'POST',
-      body: JSON.stringify({ email, otp, newPassword }),
-    });
-    return res;
-  }
-
-  public async register(name: string, email: string, password: string, phone?: string, role: string = 'player', otp?: string): Promise<User> {
-    const res = await this.request<any>('/api/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({ name, email, password, phone, role, otp }),
-    });
-
-    this.setToken(res.data.token);
-    this.setStoredUser(res.data.user);
-    this.saveToSavedAccounts(res.data.user);
-    return res.data.user;
-  }
-
-  public async login(email: string, password: string): Promise<User> {
-    const res = await this.request<any>('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email, password }),
-    });
-
-    this.setToken(res.data.token);
-    this.setStoredUser(res.data.user);
-    this.saveToSavedAccounts(res.data.user);
-    return res.data.user;
-  }
-
-  public async googleAuth(data: {
-    credential?: string;
-    email?: string;
-    name?: string;
-    picture?: string;
-    googleId?: string;
-    role?: 'player' | 'owner';
-    otp?: string;
-  }): Promise<User> {
+  public async googleSignIn(credential: string, role: 'player' | 'owner' = 'player'): Promise<User> {
     const res = await this.request<any>('/api/auth/google', {
       method: 'POST',
-      body: JSON.stringify(data),
+      body: JSON.stringify({ credential, role }),
     });
 
     this.setToken(res.data.token);

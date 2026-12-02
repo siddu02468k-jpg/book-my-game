@@ -1,14 +1,11 @@
 import React from 'react';
-import { Smartphone, Monitor, MapPin, Wifi, WifiOff, LogIn, User as UserIcon, LogOut, ShieldCheck, Crown } from 'lucide-react';
-import { User, BackendHealth } from '../types';
+import { MapPin, LogIn, User as UserIcon, LogOut, ShieldCheck, Crown } from 'lucide-react';
+import { User } from '../types';
 import { triggerHaptic } from '../utils/device';
 import { BrandLogo } from './BrandLogo';
 
 interface NavbarProps {
   user: User | null;
-  health: BackendHealth;
-  isSimulatedMobile: boolean;
-  onToggleMobilePreview: () => void;
   onOpenAuth: () => void;
   onLogout: () => void;
   onOpenOwner: () => void;
@@ -18,9 +15,6 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({
   user,
-  health,
-  isSimulatedMobile,
-  onToggleMobilePreview,
   onOpenAuth,
   onLogout,
   onOpenOwner,
@@ -47,53 +41,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           </span>
         </button>
 
-        {/* Controls & User State */}
+        {/* User Profile / Auth */}
         <div className="flex items-center space-x-2 sm:space-x-4">
-
-          {/* Backend Status */}
-          <div 
-            className={`flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition ${
-              health.status === 'online'
-                ? 'bg-sport-950/60 text-sport-400 border-sport-800/60'
-                : 'bg-rose-950/60 text-rose-400 border-rose-800/60'
-            }`}
-            title={health.status === 'online' ? 'Live Kurnool API connected' : 'API offline'}
-          >
-            {health.status === 'online' ? (
-              <Wifi className="w-3.5 h-3.5 animate-pulse text-sport-400" />
-            ) : (
-              <WifiOff className="w-3.5 h-3.5 text-rose-400" />
-            )}
-            <span className="hidden md:inline">API</span>
-            <span className="capitalize">{health.status}</span>
-          </div>
-
-          {/* Desktop Mobile Simulator Toggle */}
-          <button
-            onClick={() => {
-              triggerHaptic();
-              onToggleMobilePreview();
-            }}
-            className={`hidden md:flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all active:scale-95 ${
-              isSimulatedMobile
-                ? 'bg-sport-500 text-black shadow-glow-sm'
-                : 'bg-[#16201b] text-slate-300 hover:bg-[#1e2923] border border-[#1e2923]'
-            }`}
-          >
-            {isSimulatedMobile ? (
-              <>
-                <Monitor className="w-3.5 h-3.5" />
-                <span>Desktop View</span>
-              </>
-            ) : (
-              <>
-                <Smartphone className="w-3.5 h-3.5 text-sport-400" />
-                <span>Mobile Preview</span>
-              </>
-            )}
-          </button>
-
-          {/* User Profile / Auth */}
           {user ? (
             <div className="flex items-center space-x-2">
               <button
@@ -156,7 +105,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span>Sign In</span>
             </button>
           )}
-
         </div>
       </div>
     </header>

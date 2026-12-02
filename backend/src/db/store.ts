@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import bcrypt from 'bcryptjs';
-import { User, Sport, Venue, Booking, Review, SlotAvailability } from '../types';
+import { User, Sport, Venue, Booking, Review, SlotAvailability, LoginRecord } from '../types';
 import { monitor } from '../utils/monitoring';
 
 const DATA_FILE = path.join(__dirname, '..', '..', 'data.json');
@@ -17,6 +17,7 @@ export const INITIAL_SPORTS: Sport[] = [
 
 interface DatabaseSchema {
   users: User[];
+  loginLogs?: LoginRecord[];
   sports: Sport[];
   venues: Venue[];
   bookings: Booking[];
@@ -26,6 +27,7 @@ interface DatabaseSchema {
 class Store {
   private data: DatabaseSchema = {
     users: [],
+    loginLogs: [],
     sports: [],
     venues: [],
     bookings: [],
@@ -53,6 +55,9 @@ class Store {
         }
         if (!Array.isArray(this.data.reviews)) {
           this.data.reviews = [];
+        }
+        if (!Array.isArray(this.data.loginLogs)) {
+          this.data.loginLogs = [];
         }
 
         // Hard purge of any legacy dummy venues (ven_1 through ven_5)
@@ -177,6 +182,23 @@ class Store {
     user.role = role;
     this.save();
     return user;
+  }
+
+  public recordLoginEvent(record: LoginRecord): LoginRecord {
+    if (!Array.isArray(this.data.loginLogs)) {
+      this.data.loginLogs = [];
+    }
+    this.data.loginLogs.unshift(record);
+    // Retain latest 500 login records cleanly
+    if (this.data.loginLogs.length > 500) {
+      this.data.loginLogs = this.data.loginLogs.slice(0, 500);
+    }
+    this.save();
+    return record;
+  }
+
+  public getUserLoginHistory(userId: string): LoginRecord[] {
+    return (this.data.loginLogs || []).filter(l => l.userId === userId);
   }
 
   // Sports

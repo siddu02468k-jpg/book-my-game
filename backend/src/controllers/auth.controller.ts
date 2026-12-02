@@ -1,351 +1,183 @@
 import { Request, Response } from 'express';
-import bcrypt from 'bcryptjs';
+import https from 'https';
 import jwt from 'jsonwebtoken';
 import { store } from '../db/store';
 import { JWT_SECRET, AuthenticatedRequest } from '../middleware/auth';
 import { User } from '../types';
-import { emailService } from '../utils/emailService';
 
-export const sendOtp = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const { email, purpose } = req.body;
-    if (!email || !String(email).includes('@')) {
-      res.status(400).json({ success: false, error: 'A valid email address is required.' });
-      return;
-    }
+interface GoogleTokenPayload {
+  sub: string;
+  email: string;
+  email_verified: boolean | string;
+  name?: string;
+  given_name?: string;
+  picture?: string;
+  aud?: string;
+}
 
-    const cleanEmail = String(email).trim().toLowerCase();
-    const actionPurpose = purpose === 'reset_password' ? 'reset_password' : 'register';
+function getConfiguredGoogleClientId(): string {
+  return (process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+}
 
-    if (actionPurpose === 'register') {
-      const existing = store.findUserByEmail(cleanEmail);
-      if (existing) {
-        res.status(409).json({
-          success: false,
-          error: 'An account with this email address already exists. Please sign in with your password.'
+/** Verify a Google Identity Services ID token directly with Google's servers */
+async function verifyGoogleIdToken(
+  idToken: string
+): Promise<{ valid: boolean; payload?: GoogleTokenPayload; error?: string }> {
+  const token = String(idToken || '').trim();
+  if (!token || token.split('.').length !== 3) {
+    return { valid: false, error: 'Invalid Google Sign-In token.' };
+  }
+
+  return new Promise((resolve) => {
+    const url = `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`;
+    https
+      .get(url, (res) => {
+        let raw = '';
+        res.on('data', (chunk) => {
+          raw += chunk;
         });
-        return;
-      }
-    } else if (actionPurpose === 'reset_password') {
-      const existing = store.findUserByEmail(cleanEmail);
-      if (!existing) {
-        res.status(404).json({
-          success: false,
-          error: 'No account registered with this email address. Please sign up first.'
+        res.on('end', () => {
+          try {
+            const payload: GoogleTokenPayload = JSON.parse(raw);
+            if (res.statusCode !== 200 || !payload.email || !payload.sub) {
+              resolve({ valid: false, error: 'Google account verification failed.' });
+              return;
+            }
+
+            const emailVerified = payload.email_verified === true || payload.email_verified === 'true';
+            if (!emailVerified) {
+              resolve({ valid: false, error: 'Your Google account email is not verified.' });
+              return;
+            }
+
+            const expectedClientId = getConfiguredGoogleClientId();
+            if (expectedClientId && payload.aud !== expectedClientId) {
+              resolve({ valid: false, error: 'Google token audience does not match this app.' });
+              return;
+            }
+
+            resolve({ valid: true, payload });
+          } catch {
+            resolve({ valid: false, error: 'Could not parse Google verification response.' });
+          }
         });
-        return;
-      }
-    }
-
-    const result = await emailService.sendOtp(cleanEmail, actionPurpose);
-    if (!result.success) {
-      res.status(429).json({ success: false, error: result.message, retryAfter: result.retryAfter });
-      return;
-    }
-
-    res.json({
-      success: true,
-      message: result.message,
-      previewCode: result.previewCode
-    });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message || 'Failed to dispatch verification code.' });
-  }
-};
-
-export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const { email, code, purpose } = req.body;
-    if (!email || !code) {
-      res.status(400).json({ success: false, error: 'Email and 6-digit verification code are required.' });
-      return;
-    }
-
-    const result = emailService.verifyOtp(email, code, purpose);
-    if (!result.valid) {
-      res.status(400).json({ success: false, error: result.error || 'Invalid code.' });
-      return;
-    }
-
-    res.json({
-      success: true,
-      message: 'Email address successfully verified!'
-    });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message || 'Verification failed.' });
-  }
-};
-
-export const resetPassword = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const { email, otp, newPassword } = req.body;
-    if (!email || !otp || !newPassword) {
-      res.status(400).json({ success: false, error: 'Email, verification code, and new password are required.' });
-      return;
-    }
-
-    if (newPassword.length < 6) {
-      res.status(400).json({ success: false, error: 'New password must be at least 6 characters long.' });
-      return;
-    }
-
-    const cleanEmail = String(email).trim().toLowerCase();
-    const user = store.findUserByEmail(cleanEmail);
-    if (!user) {
-      res.status(404).json({ success: false, error: 'No account found with this email address.' });
-      return;
-    }
-
-    const verifyCheck = emailService.verifyOtp(cleanEmail, otp, 'reset_password');
-    if (!verifyCheck.valid) {
-      res.status(400).json({ success: false, error: verifyCheck.error || 'Invalid or expired verification code.' });
-      return;
-    }
-
-    const salt = await bcrypt.genSalt(10);
-    user.passwordHash = await bcrypt.hash(newPassword, salt);
-    user.emailVerified = true;
-    store.updateUser(user);
-    emailService.clearOtp(cleanEmail);
-
-    res.json({
-      success: true,
-      message: 'Password reset successfully! You can now log in with your new password.'
-    });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message || 'Password reset failed.' });
-  }
-};
-
-export const register = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const { name, email, password, phone, role, otp } = req.body;
-
-    if (!name || !email || !password) {
-      res.status(400).json({ success: false, error: 'Name, email, and password are required' });
-      return;
-    }
-
-    if (password.length < 6) {
-      res.status(400).json({ success: false, error: 'Password must be at least 6 characters long.' });
-      return;
-    }
-
-    const cleanEmail = String(email).trim().toLowerCase();
-
-    if (store.findUserByEmail(cleanEmail)) {
-      res.status(409).json({ success: false, error: 'An account with this email already exists. Please sign in.' });
-      return;
-    }
-
-    // Email OTP Verification requirement:
-    // User must either supply valid OTP or have previously verified OTP in this session
-    if (otp) {
-      const otpCheck = emailService.verifyOtp(cleanEmail, otp, 'register');
-      if (!otpCheck.valid) {
-        res.status(400).json({ success: false, error: otpCheck.error || 'Invalid OTP code.' });
-        return;
-      }
-    } else if (!emailService.isEmailVerified(cleanEmail)) {
-      res.status(400).json({
-        success: false,
-        error: 'Please verify your email address using the 6-digit OTP code before completing registration.'
+      })
+      .on('error', (err) => {
+        resolve({ valid: false, error: `Could not reach Google servers: ${err.message}` });
       });
-      return;
+  });
+}
+
+function serializeUser(user: User) {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    phone: user.phone,
+    avatarUrl: user.avatarUrl,
+    role: user.role,
+    authProvider: 'google' as const,
+    emailVerified: Boolean(user.emailVerified ?? true),
+    googleId: user.googleId,
+    lastLoginAt: user.lastLoginAt,
+    loginCount: user.loginCount || 0,
+    createdAt: user.createdAt
+  };
+}
+
+/** Public auth config so frontend gets Google Client ID from backend env */
+export const getAuthConfig = (_req: Request, res: Response): void => {
+  const googleClientId = getConfiguredGoogleClientId();
+  res.json({
+    success: true,
+    data: {
+      googleClientId,
+      googleConfigured: Boolean(googleClientId)
     }
-
-    emailService.clearOtp(cleanEmail);
-
-    const salt = await bcrypt.genSalt(10);
-    const passwordHash = await bcrypt.hash(password, salt);
-
-    const newUser: User = {
-      id: `usr_${Date.now()}`,
-      name: name.trim(),
-      email: cleanEmail,
-      phone: phone ? phone.trim() : '',
-      passwordHash,
-      avatarUrl: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(name)}`,
-      role: role === 'owner' ? 'owner' : 'player',
-      authProvider: 'local',
-      emailVerified: true,
-      createdAt: new Date().toISOString()
-    };
-
-    store.createUser(newUser);
-
-    const token = jwt.sign(
-      { id: newUser.id, email: newUser.email, name: newUser.name, role: newUser.role },
-      JWT_SECRET,
-      { expiresIn: '14d' }
-    );
-
-    res.status(201).json({
-      success: true,
-      message: 'Account registered and email verified successfully!',
-      data: {
-        token,
-        user: {
-          id: newUser.id,
-          name: newUser.name,
-          email: newUser.email,
-          phone: newUser.phone,
-          avatarUrl: newUser.avatarUrl,
-          role: newUser.role,
-          authProvider: newUser.authProvider,
-          emailVerified: newUser.emailVerified
-        }
-      }
-    });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message || 'Server error during registration' });
-  }
+  });
 };
 
-export const login = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const { email, password } = req.body;
-
-    if (!email || !password) {
-      res.status(400).json({ success: false, error: 'Email and password are required' });
-      return;
-    }
-
-    const cleanEmail = String(email).trim().toLowerCase();
-    const user = store.findUserByEmail(cleanEmail);
-    if (!user) {
-      res.status(401).json({ success: false, error: 'No registered account found with this email address. Please register.' });
-      return;
-    }
-
-    // If user signed up via Google with no password, prompt them to use Google Sign-In
-    if (!user.passwordHash && user.authProvider === 'google') {
-      res.status(400).json({
-        success: false,
-        error: 'This account was registered using Google. Please click "Continue with Google" to sign in.'
-      });
-      return;
-    }
-
-    if (user.passwordHash) {
-      const isMatch = await bcrypt.compare(password, user.passwordHash);
-      if (!isMatch) {
-        res.status(401).json({ success: false, error: 'Incorrect password for this account. Please try again or reset your password.' });
-        return;
-      }
-    }
-
-    const token = jwt.sign(
-      { id: user.id, email: user.email, name: user.name, role: user.role },
-      JWT_SECRET,
-      { expiresIn: '14d' }
-    );
-
-    res.json({
-      success: true,
-      message: 'Login successful',
-      data: {
-        token,
-        user: {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          phone: user.phone,
-          avatarUrl: user.avatarUrl,
-          role: user.role,
-          authProvider: user.authProvider || 'local',
-          emailVerified: user.emailVerified ?? true,
-          googleId: user.googleId
-        }
-      }
-    });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message || 'Server error during login' });
-  }
-};
-
+/**
+ * Official Google Sign-In / Sign-Up:
+ * Verifies Google ID token with Google, stores/updates user + login record in backend data.json,
+ * and returns signed session JWT immediately.
+ */
 export const googleAuth = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { credential, email, name, picture, googleId, role, otp } = req.body;
+    const { credential, role } = req.body;
 
-    let userEmail = email;
-    let userName = name;
-    let userPicture = picture;
-    let userGoogleId = googleId;
-    let isEmailVerified = true;
-
-    // Decode Google JWT credential if supplied (format: header.payload.signature)
-    if (credential && typeof credential === 'string') {
-      try {
-        const parts = credential.split('.');
-        if (parts.length === 3) {
-          const payloadJson = Buffer.from(parts[1], 'base64').toString('utf-8');
-          const payload = JSON.parse(payloadJson);
-          userEmail = payload.email || userEmail;
-          userName = payload.name || payload.given_name || userName;
-          userPicture = payload.picture || userPicture;
-          userGoogleId = payload.sub || userGoogleId;
-          isEmailVerified = payload.email_verified !== false;
-        }
-      } catch (err) {
-        console.warn('Failed to parse Google JWT payload:', err);
-      }
-    }
-
-    if (!userEmail) {
-      res.status(400).json({ success: false, error: 'Google authentication requires a valid email address.' });
+    if (!credential || typeof credential !== 'string') {
+      res.status(400).json({
+        success: false,
+        error: 'Official Google Sign-In credential is required.'
+      });
       return;
     }
 
-    const cleanEmail = String(userEmail).trim().toLowerCase();
-
-    // If OTP is provided, verify it before authenticating Google email
-    if (otp) {
-      const otpCheck = emailService.verifyOtp(cleanEmail, otp, 'register');
-      if (!otpCheck.valid) {
-        res.status(400).json({ success: false, error: otpCheck.error || 'Invalid 6-digit Google verification code.' });
-        return;
-      }
-      emailService.clearOtp(cleanEmail);
+    const googleCheck = await verifyGoogleIdToken(credential);
+    if (!googleCheck.valid || !googleCheck.payload) {
+      res.status(401).json({
+        success: false,
+        error: googleCheck.error || 'Google Sign-In verification failed.'
+      });
+      return;
     }
 
-    // Lookup existing user
-    let user = store.findUserByEmail(cleanEmail);
+    const payload = googleCheck.payload;
+    const cleanEmail = payload.email.trim().toLowerCase();
+    const googleName = (payload.name || payload.given_name || cleanEmail.split('@')[0]).trim();
+    const googlePicture = payload.picture || '';
+    const googleSub = payload.sub;
+    const requestedRole: 'player' | 'owner' = role === 'owner' ? 'owner' : 'player';
+    const nowIso = new Date().toISOString();
 
+    let user = store.findUserByEmail(cleanEmail);
     if (user) {
-      // Existing user: Link Google details & update avatar
-      if (userPicture && (!user.avatarUrl || user.avatarUrl.includes('dicebear'))) {
-        user.avatarUrl = userPicture;
+      user.name = googleName || user.name;
+      if (googlePicture) {
+        user.avatarUrl = googlePicture;
       }
+      user.authProvider = 'google';
+      user.googleId = googleSub;
       user.emailVerified = true;
-      if (userGoogleId && !user.googleId) {
-        user.googleId = userGoogleId;
-      }
-      if (!user.authProvider) {
-        user.authProvider = 'google';
-      }
-      // Upgrade role to owner if selected during owner registration
-      if (role === 'owner' && user.role !== 'owner') {
+      user.lastLoginAt = nowIso;
+      user.loginCount = (user.loginCount || 0) + 1;
+      if (requestedRole === 'owner' && user.role === 'player') {
         user.role = 'owner';
       }
       store.updateUser(user);
     } else {
-      // New user registration via Google
-      const newUserId = `usr_g_${Date.now()}`;
       user = {
-        id: newUserId,
-        name: userName || cleanEmail.split('@')[0],
+        id: `usr_g_${Date.now()}`,
+        name: googleName,
         email: cleanEmail,
-        avatarUrl: userPicture || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(userName || cleanEmail)}`,
-        role: role === 'owner' ? 'owner' : 'player',
+        avatarUrl: googlePicture || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(googleName)}`,
+        role: requestedRole,
         authProvider: 'google',
-        googleId: userGoogleId || `gid_${Date.now()}`,
-        emailVerified: isEmailVerified,
+        googleId: googleSub,
+        emailVerified: true,
         phone: '',
-        createdAt: new Date().toISOString()
+        lastLoginAt: nowIso,
+        loginCount: 1,
+        createdAt: nowIso
       };
       store.createUser(user);
     }
+
+    // Store login/sign-in audit entry persistently in backend data.json
+    store.recordLoginEvent({
+      id: `lgn_${Date.now()}`,
+      userId: user.id,
+      email: user.email,
+      phone: user.phone || '',
+      role: user.role,
+      googleId: user.googleId,
+      verifiedByGoogle: true,
+      verifiedByPhoneOtp: false,
+      loggedInAt: nowIso,
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent']
+    });
 
     const token = jwt.sign(
       { id: user.id, email: user.email, name: user.name, role: user.role },
@@ -355,24 +187,14 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
 
     res.json({
       success: true,
-      message: 'Google Sign-In verified successfully',
+      message: 'Signed in with Google successfully.',
       data: {
         token,
-        user: {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          phone: user.phone,
-          avatarUrl: user.avatarUrl,
-          role: user.role,
-          authProvider: user.authProvider || 'google',
-          emailVerified: user.emailVerified ?? true,
-          googleId: user.googleId
-        }
+        user: serializeUser(user)
       }
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message || 'Server error during Google authentication' });
+    res.status(500).json({ success: false, error: err.message || 'Server error during Google authentication.' });
   }
 };
 
@@ -391,18 +213,7 @@ export const getProfile = async (req: AuthenticatedRequest, res: Response): Prom
 
     res.json({
       success: true,
-      data: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        phone: user.phone,
-        avatarUrl: user.avatarUrl,
-        role: user.role,
-        authProvider: user.authProvider || 'local',
-        emailVerified: user.emailVerified ?? true,
-        googleId: user.googleId,
-        createdAt: user.createdAt
-      }
+      data: serializeUser(user)
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message || 'Error fetching user profile' });

@@ -15,11 +15,10 @@ import { Footer } from './components/Footer';
 import { PolicyModal, PolicyType } from './components/PolicyModal';
 import { PwaInstallBanner } from './components/PwaInstallBanner';
 import { SplashScreen } from './components/SplashScreen';
-import { User, Venue, Sport, Booking, BackendHealth } from './types';
+import { User, Venue, Sport, Booking } from './types';
 import { api } from './services/api';
 import { initMobileStatusBar, triggerHaptic } from './utils/device';
 import { updateSeoMeta } from './utils/seo';
-import { Smartphone } from 'lucide-react';
 
 export const App: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<TabType>('home');
@@ -30,7 +29,6 @@ export const App: React.FC = () => {
   const [myBookings, setMyBookings] = useState<Booking[]>([]);
   const [ownerVenues, setOwnerVenues] = useState<Venue[]>([]);
   const [ownerBookings, setOwnerBookings] = useState<Booking[]>([]);
-  const [health, setHealth] = useState<BackendHealth>({ status: 'checking' });
 
   // Filters
   const [selectedSport, setSelectedSport] = useState<string>('all');
@@ -42,7 +40,6 @@ export const App: React.FC = () => {
   const [selectedVenue, setSelectedVenue] = useState<Venue | null>(null);
   const [isAuthOpen, setIsAuthOpen] = useState<boolean>(false);
   const [showSplash, setShowSplash] = useState<boolean>(true);
-  const [isSimulatedMobile, setIsSimulatedMobile] = useState<boolean>(false);
   const [loadingVenues, setLoadingVenues] = useState<boolean>(false);
   const [newBookingId, setNewBookingId] = useState<string | null>(null);
 
@@ -175,17 +172,11 @@ export const App: React.FC = () => {
 
   const fetchInitialData = async () => {
     await Promise.all([
-      fetchHealth(),
       fetchSportsAndAreas(),
       fetchVenues(),
       fetchMyBookings(),
       fetchOwnerData()
     ]);
-  };
-
-  const fetchHealth = async () => {
-    const status = await api.checkHealth();
-    setHealth(status);
   };
 
   const fetchSportsAndAreas = async () => {
@@ -220,6 +211,7 @@ export const App: React.FC = () => {
   };
 
   const fetchMyBookings = async () => {
+    if (!api.getToken()) return;
     try {
       const data = await api.getMyBookings();
       setMyBookings(data);
@@ -229,6 +221,7 @@ export const App: React.FC = () => {
   };
 
   const fetchOwnerData = async () => {
+    if (!api.getToken()) return;
     try {
       const [vData, bData] = await Promise.all([
         api.getOwnerVenues(),
@@ -389,8 +382,6 @@ export const App: React.FC = () => {
         return (
           <ProfileView
             user={user}
-            health={health}
-            onRefreshHealth={fetchHealth}
             onOpenAuth={() => setIsAuthOpen(true)}
             onLogout={handleLogout}
           />
@@ -419,80 +410,29 @@ export const App: React.FC = () => {
       {/* Legal & Policy Modals */}
       <PolicyModal policy={activePolicy} onClose={() => setActivePolicy(null)} />
 
-      {/* Simulated Mobile Mode Frame */}
-      {isSimulatedMobile ? (
-        <div className="py-6 px-4 flex flex-col items-center justify-center min-h-screen bg-black">
-          <div className="mb-3 flex items-center space-x-2 text-xs text-slate-400">
-            <Smartphone className="w-4 h-4 text-sport-400" />
-            <span>Simulated Mobile Phone (iOS / Android)</span>
-            <button
-              onClick={() => setIsSimulatedMobile(false)}
-              className="ml-2 text-sport-400 hover:underline font-bold"
-            >
-              Exit Simulator
-            </button>
-          </div>
+      <Navbar
+        user={user}
+        onOpenAuth={() => setIsAuthOpen(true)}
+        onLogout={handleLogout}
+        onOpenOwner={() => handleTabNavigate('owner')}
+        onOpenProfile={() => handleTabNavigate('profile')}
+        onNavigateHome={() => handleTabNavigate('home')}
+      />
 
-          <div className="w-full max-w-[410px] h-[840px] bg-background rounded-[48px] border-[8px] border-[#1e2923] shadow-glow relative flex flex-col overflow-hidden">
-            <div className="absolute top-2 left-1/2 -translate-x-1/2 w-28 h-4 bg-[#1e2923] rounded-full z-50"></div>
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-5">
+        {currentTab !== 'home' && (
+          <Breadcrumbs items={getBreadcrumbs()} onNavigate={handleTabNavigate} />
+        )}
+        {renderContent()}
+      </main>
 
-            <Navbar
-              user={user}
-              health={health}
-              isSimulatedMobile={isSimulatedMobile}
-              onToggleMobilePreview={() => setIsSimulatedMobile(!isSimulatedMobile)}
-              onOpenAuth={() => setIsAuthOpen(true)}
-              onLogout={handleLogout}
-              onOpenOwner={() => handleTabNavigate('owner')}
-              onOpenProfile={() => handleTabNavigate('profile')}
-              onNavigateHome={() => handleTabNavigate('home')}
-            />
+      <Footer onNavigate={handleTabNavigate} onOpenPolicy={setActivePolicy} onSelectSport={handleSelectSport} />
 
-            <main className="flex-1 overflow-y-auto px-4 py-4 pb-20 smooth-scroll">
-              {currentTab !== 'home' && (
-                <Breadcrumbs items={getBreadcrumbs()} onNavigate={handleTabNavigate} />
-              )}
-              {renderContent()}
-              <Footer onNavigate={handleTabNavigate} onOpenPolicy={setActivePolicy} onSelectSport={handleSelectSport} />
-            </main>
-
-            <BottomNav
-              currentTab={currentTab}
-              onTabChange={handleTabNavigate}
-              bookingsCount={myBookings.filter(b => b.status === 'confirmed').length}
-            />
-          </div>
-        </div>
-      ) : (
-        <>
-          <Navbar
-            user={user}
-            health={health}
-            isSimulatedMobile={isSimulatedMobile}
-            onToggleMobilePreview={() => setIsSimulatedMobile(!isSimulatedMobile)}
-            onOpenAuth={() => setIsAuthOpen(true)}
-            onLogout={handleLogout}
-            onOpenOwner={() => handleTabNavigate('owner')}
-            onOpenProfile={() => handleTabNavigate('profile')}
-            onNavigateHome={() => handleTabNavigate('home')}
-          />
-
-          <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-5">
-            {currentTab !== 'home' && (
-              <Breadcrumbs items={getBreadcrumbs()} onNavigate={handleTabNavigate} />
-            )}
-            {renderContent()}
-          </main>
-
-          <Footer onNavigate={handleTabNavigate} onOpenPolicy={setActivePolicy} onSelectSport={handleSelectSport} />
-
-          <BottomNav
-            currentTab={currentTab}
-            onTabChange={handleTabNavigate}
-            bookingsCount={myBookings.filter(b => b.status === 'confirmed').length}
-          />
-        </>
-      )}
+      <BottomNav
+        currentTab={currentTab}
+        onTabChange={handleTabNavigate}
+        bookingsCount={myBookings.filter(b => b.status === 'confirmed').length}
+      />
 
       {/* Modals */}
       <SlotBookingModal
