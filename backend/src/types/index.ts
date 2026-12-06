@@ -64,40 +64,46 @@ export interface Venue {
   lat?: number;
   lng?: number;
   createdAt: string;
+  updatedAt?: string;
 
   // Real Owner Identity & Verification Details
-  ownerFullName?: string; // Real full legal name of the turf owner
-  ownerPhone?: string; // Primary verified phone number
-  ownerAltPhone?: string; // Alternate / backup contact
-  governmentIdType?: string; // e.g. "Electricity Bill", "GST Certificate", "Trade License", "Aadhaar Card", "PAN Card"
-  governmentIdNumber?: string; // Document / ID number
-  ownershipDocProof?: string; // Document proof image (base64 or URL)
-  isVerified?: boolean; // Real owner verification status
+  ownerFullName?: string;
+  ownerPhone?: string;
+  ownerAltPhone?: string;
+  governmentIdType?: string;
+  governmentIdNumber?: string;
+  ownershipDocProof?: string;
+  isVerified?: boolean;
   verificationStatus?: 'verified' | 'pending' | 'under_review' | 'rejected';
-  googleMapsUrl?: string; // Google Maps navigation link
-  pitchType?: string; // e.g. "AstroTurf", "Synthetic Rubber", "Clay Court", "Wooden Floor"
+  googleMapsUrl?: string;
+  pitchType?: string;
 
-  // Method 1 Direct Payment & Commission Auto-Lock
+  // Direct Payment & 5% Commission Auto-Lock
   ownerUpiId?: string;
   bankAccountNumber?: string;
   bankIfsc?: string;
   commissionRate?: number; // default 0.05 (5%)
   unpaidCommission?: number; // accumulated unpaid 5% commission
-  commissionThreshold?: number; // credit limit before auto-lock (e.g. 1000)
-  isCommissionBlocked?: boolean; // true if venue auto-paused due to unpaid commission
+  commissionThreshold?: number; // credit limit before auto-lock (e.g. 300 starter, 1000 graduated)
+  isCommissionBlocked?: boolean;
 }
 
 export interface SlotAvailability {
-  hour: number; // e.g. 6 for 06:00 - 07:00
-  timeString: string; // e.g. "06:00 AM - 07:00 AM"
+  hour: number;
+  timeString: string;
   price: number;
   isBooked: boolean;
   isPast: boolean;
+  isPendingHold?: boolean;
 }
+
+export type BookingStatus = 'pending_payment' | 'confirmed' | 'completed' | 'cancelled' | 'expired';
+export type PaymentStatus = 'unpaid' | 'pending_verification' | 'paid' | 'failed' | 'refunded';
+export type PaymentMethod = 'pay_at_venue' | 'upi' | 'razorpay';
 
 export interface Booking {
   id: string;
-  bookingRef: string; // e.g. "BMG-98421"
+  bookingRef: string; // e.g. "BMG-984210"
   userId: string;
   userEmail: string;
   venueId: string;
@@ -105,9 +111,9 @@ export interface Booking {
   venueArea: string;
   sportSlug: string;
   sportName: string;
-  date: string; // YYYY-MM-DD
-  startHour: number; // e.g. 18
-  endHour: number; // e.g. 20
+  date: string; // YYYY-MM-DD (IST)
+  startHour: number;
+  endHour: number;
   hours: number;
   playerName: string;
   playerPhone: string;
@@ -116,16 +122,65 @@ export interface Booking {
   platformCommission?: number; // 5% platform fee added on top (e.g. ₹50)
   amount: number; // Total customer pays (e.g. ₹1,050)
   turfEarnings?: number; // Turf owner receives full base rate (e.g. ₹1,000)
-  status: 'confirmed' | 'completed' | 'cancelled';
-  paymentStatus: 'unpaid' | 'paid';
-  paymentMethod: 'pay_at_venue' | 'upi';
+  status: BookingStatus;
+  paymentStatus: PaymentStatus;
+  paymentMethod: PaymentMethod;
+  holdExpiresAt?: string; // ISO expiration for unpaid online holds
+  utrReference?: string; // Player-submitted UPI UTR reference (requires confirmation)
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  refundStatus?: 'none' | 'refund_initiated' | 'refunded';
+  paidAt?: string;
+  cancelledAt?: string;
   notes?: string;
   createdAt: string;
-  venueOwnerUpiId?: string; // Turf owner UPI ID used
-  commissionSettled?: boolean; // whether turf owner has paid this commission to platform
-  isOwnerBlocked?: boolean; // blocked manually by turf owner for walk-in/maintenance
-  blockReason?: string; // reason for block, e.g. "Walk-in Cash Booking", "Turf Maintenance"
-  ownerWhatsAppAlertUrl?: string; // Instant WhatsApp alert link for turf owner
+  venueOwnerUpiId?: string;
+  commissionSettled?: boolean;
+  isOwnerBlocked?: boolean;
+  blockReason?: string;
+  ownerWhatsAppAlertUrl?: string;
+}
+
+export interface CommissionLedgerEntry {
+  id: string;
+  venueId: string;
+  venueName: string;
+  ownerId: string;
+  bookingId?: string;
+  bookingRef?: string;
+  type: 'accrual' | 'reversal' | 'settlement';
+  grossAmount: number;
+  turfEarnings: number;
+  commissionRate: number;
+  commissionAmount: number; // positive for accrual, negative for reversal/settlement
+  status: 'accrued' | 'reversed' | 'settled';
+  reference?: string;
+  actorId?: string;
+  createdAt: string;
+}
+
+export interface SettlementRecord {
+  id: string;
+  venueId: string;
+  venueName: string;
+  ownerId: string;
+  amount: number;
+  reference: string;
+  status: 'completed' | 'recorded';
+  settledBy: string;
+  settledAt: string;
+}
+
+export interface AdminAuditLog {
+  id: string;
+  adminId: string;
+  adminEmail: string;
+  action: string;
+  targetType: 'venue' | 'booking' | 'user' | 'sport' | 'settlement' | 'backup';
+  targetId: string;
+  details: string;
+  ipAddress?: string;
+  createdAt: string;
 }
 
 export interface Review {

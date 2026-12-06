@@ -27,21 +27,26 @@ app.disable('x-powered-by');
 // Trust first proxy on cloud hosts like Render
 app.set('trust proxy', 1);
 
+const envOrigin = process.env.FRONTEND_URL ? process.env.FRONTEND_URL.trim() : '';
+
 // CORS Policy Hardening
-const allowedOrigins = [
+const allowedOrigins: (RegExp | string)[] = [
   /^http:\/\/localhost:\d+$/,
   /^http:\/\/127\.0\.0\.1:\d+$/,
   /^http:\/\/10\.0\.2\.2:\d+$/,
   /\.onrender\.com$/,
   /\.vercel\.app$/,
-  /https:\/\/bookmygame\.kurnool\.dev$/
+  /https:\/\/bookmygame\.kurnool\.dev$/,
+  ...(envOrigin ? [envOrigin] : [])
 ];
 
 app.use(
   cors({
     origin: (origin, callback) => {
       if (!origin) return callback(null, true);
-      const isAllowed = allowedOrigins.some(pattern => pattern.test(origin));
+      const isAllowed = allowedOrigins.some(pattern =>
+        typeof pattern === 'string' ? pattern === origin : pattern.test(origin)
+      );
       if (isAllowed || !IS_PROD) {
         callback(null, true);
       } else {
@@ -50,7 +55,7 @@ app.use(
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Razorpay-Signature', 'X-Razorpay-Event-Id']
   })
 );
 
@@ -92,8 +97,13 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
-// Input Size Limits & Parsing
-app.use(express.json({ limit: '5mb' })); // Allows compressed base64 images for turf verification
+// Input Size Limits & Parsing (preserve rawBody for Razorpay webhook HMAC verification)
+app.use(express.json({
+  limit: '5mb',
+  verify: (req: any, _res, buf) => {
+    req.rawBody = buf;
+  }
+}));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // Input Sanitization Middleware (XSS & Injection Protection)
@@ -181,12 +191,24 @@ app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
   });
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`====================================================`);
   console.log(`⚡ BOOK MY GAME Server running at: http://localhost:${PORT}`);
   console.log(`🩺 Health check endpoint:        http://localhost:${PORT}/api/health`);
   console.log(`🔒 Security Hardening:          Rate Limiting, XSS Sanitization & CSP Active`);
   console.log(`====================================================`);
 });
+
+function handleGracefulShutdown(signal: string) {
+  console.log(`Received ${signal}. Closing HTTP server gracefully...`);
+  server.close(() => {
+    console.log('HTTP server closed cleanly.');
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 8000).unref();
+}
+
+process.on('SIGTERM', () => handleGracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => handleGracefulShutdown('SIGINT'));
 
 export default app;

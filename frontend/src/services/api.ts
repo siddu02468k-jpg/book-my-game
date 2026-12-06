@@ -193,6 +193,13 @@ class ApiService {
   }
 
   public logout(): void {
+    const token = this.getToken();
+    if (token) {
+      fetch(`${this.baseUrl}/api/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
     this.setToken(null);
     this.setStoredUser(null);
   }
@@ -240,6 +247,7 @@ class ApiService {
     playerName: string;
     playerPhone: string;
     playersCount: number;
+    paymentMethod?: 'pay_at_venue' | 'upi' | 'razorpay';
     notes?: string;
   }): Promise<Booking> {
     const res = await this.request<{ success: boolean; message: string; data: Booking }>('/api/bookings', {
@@ -267,11 +275,36 @@ class ApiService {
     return res.data;
   }
 
-  public async addOwnerVenue(venueData: any): Promise<Venue> {
-    const res = await this.request<{ success: boolean; data: Venue }>('/api/owner/venues', {
+  public async addOwnerVenue(venueData: any): Promise<{ venue: Venue; message: string }> {
+    const res = await this.request<{ success: boolean; message: string; data: Venue }>('/api/owner/venues', {
       method: 'POST',
       body: JSON.stringify(venueData),
     });
+    return { venue: res.data, message: res.message };
+  }
+
+  public async updateOwnerVenue(venueId: string, venueData: any): Promise<{ venue: Venue; message: string }> {
+    const res = await this.request<{ success: boolean; message: string; data: Venue }>(`/api/owner/venues/${venueId}`, {
+      method: 'PUT',
+      body: JSON.stringify(venueData),
+    });
+    return { venue: res.data, message: res.message };
+  }
+
+  public async deleteOwnerVenue(venueId: string): Promise<{ success: boolean; message: string }> {
+    return await this.request(`/api/owner/venues/${venueId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  public async confirmOwnerUpiPayment(bookingId: string): Promise<{ success: boolean; message: string; data: Booking }> {
+    return await this.request(`/api/owner/bookings/${bookingId}/confirm-payment`, {
+      method: 'PUT',
+    });
+  }
+
+  public async getOwnerCommissionReport(): Promise<any> {
+    const res = await this.request<{ success: boolean; data: any }>('/api/owner/commission-report');
     return res.data;
   }
 
@@ -388,6 +421,23 @@ class ApiService {
     return res.data;
   }
 
+  public async confirmAdminBookingPayment(bookingId: string, approved: boolean): Promise<{ success: boolean; message: string; data: Booking }> {
+    return await this.request(`/api/admin/bookings/${bookingId}/confirm-payment`, {
+      method: 'PUT',
+      body: JSON.stringify({ approved }),
+    });
+  }
+
+  public async getAdminCommissionsReport(): Promise<any> {
+    const res = await this.request<{ success: boolean; data: any }>('/api/admin/commissions');
+    return res.data;
+  }
+
+  public async getAdminAuditLogs(): Promise<any[]> {
+    const res = await this.request<{ success: boolean; data: any[] }>('/api/admin/audit-logs');
+    return res.data;
+  }
+
   public async getAdminSports(): Promise<Sport[]> {
     const res = await this.request<{ success: boolean; data: Sport[] }>('/api/admin/sports');
     return res.data;
@@ -444,26 +494,41 @@ class ApiService {
   }
 
   // Payments
-  public async getPaymentConfig(): Promise<{ razorpayKeyId?: string; defaultUpiId?: string }> {
+  public async getPaymentConfig(): Promise<{
+    razorpayKeyId?: string;
+    razorpayConfigured?: boolean;
+    directUpiAvailable?: boolean;
+    defaultUpiId?: string;
+  }> {
     try {
       const res = await this.request('/api/payments/config');
       return res;
     } catch {
-      return { razorpayKeyId: '', defaultUpiId: 'bookmygame@upi' };
+      return { razorpayKeyId: '', razorpayConfigured: false, directUpiAvailable: true, defaultUpiId: 'bookmygame@upi' };
     }
   }
 
-  public async createPaymentOrder(bookingId: string, amount: number, paymentMethod: string): Promise<any> {
+  public async createPaymentOrder(bookingId: string): Promise<any> {
     return await this.request('/api/payments/create-order', {
       method: 'POST',
-      body: JSON.stringify({ bookingId, amount, paymentMethod }),
+      body: JSON.stringify({ bookingId }),
     });
   }
 
-  public async verifyPayment(bookingId: string, transactionId: string, paymentMethod: string): Promise<Booking> {
+  public async submitDirectUpiUtr(bookingId: string, utrNumber: string): Promise<{ success: boolean; message: string; data: Booking }> {
+    return await this.request('/api/payments/submit-upi', {
+      method: 'POST',
+      body: JSON.stringify({ bookingId, utrNumber }),
+    });
+  }
+
+  public async verifyPayment(
+    bookingId: string,
+    payload: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }
+  ): Promise<Booking> {
     const res = await this.request<{ success: boolean; data: Booking }>('/api/payments/verify', {
       method: 'POST',
-      body: JSON.stringify({ bookingId, transactionId, paymentMethod }),
+      body: JSON.stringify({ bookingId, ...payload }),
     });
     return res.data;
   }

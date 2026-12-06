@@ -113,9 +113,12 @@ export interface Booking {
   platformCommission?: number;
   amount: number;
   turfEarnings?: number;
-  status: 'confirmed' | 'completed' | 'cancelled';
-  paymentStatus: 'unpaid' | 'paid';
-  paymentMethod: 'pay_at_venue' | 'upi';
+  status: 'pending_payment' | 'confirmed' | 'completed' | 'cancelled' | 'expired';
+  paymentStatus: 'unpaid' | 'pending_verification' | 'paid' | 'failed' | 'refunded';
+  paymentMethod: 'pay_at_venue' | 'upi' | 'razorpay';
+  holdExpiresAt?: string;
+  utrReference?: string;
+  refundStatus?: string;
   notes?: string;
   createdAt: string;
   venueOwnerUpiId?: string;

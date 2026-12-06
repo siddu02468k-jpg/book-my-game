@@ -1,8 +1,9 @@
 import { Request, Response } from 'express';
+import crypto from 'crypto';
 import https from 'https';
 import jwt from 'jsonwebtoken';
 import { store } from '../db/store';
-import { JWT_SECRET, AuthenticatedRequest, isAdminEmail } from '../middleware/auth';
+import { getJwtSecret, AuthenticatedRequest, isAdminEmail, revokeJwtToken } from '../middleware/auth';
 import { User } from '../types';
 
 interface GoogleTokenPayload {
@@ -21,7 +22,8 @@ function getConfiguredGoogleClientId(): string {
 
 /** Verify a Google Identity Services ID token directly with Google's servers */
 async function verifyGoogleIdToken(
-  idToken: string
+  idToken: string,
+  expectedClientId: string
 ): Promise<{ valid: boolean; payload?: GoogleTokenPayload; error?: string }> {
   const token = String(idToken || '').trim();
   if (!token || token.split('.').length !== 3) {
@@ -44,14 +46,12 @@ async function verifyGoogleIdToken(
               return;
             }
 
-            const emailVerified = payload.email_verified === true || payload.email_verified === 'true';
-            if (!emailVerified) {
-              resolve({ valid: false, error: 'Your Google account email is not verified.' });
+            if (payload.email_verified !== true && payload.email_verified !== 'true') {
+              resolve({ valid: false, error: 'Your Google email address is not verified.' });
               return;
             }
 
-            const expectedClientId = getConfiguredGoogleClientId();
-            if (expectedClientId && payload.aud !== expectedClientId) {
+            if (payload.aud !== expectedClientId) {
               resolve({ valid: false, error: 'Google token audience does not match this app.' });
               return;
             }
@@ -86,7 +86,16 @@ function serializeUser(user: User) {
   };
 }
 
-/** Public auth config so frontend gets Google Client ID from backend env */
+function issueSignedSessionToken(user: User): string {
+  const jti = crypto.randomUUID();
+  return jwt.sign(
+    { id: user.id, email: user.email, name: user.name, role: user.role, jti },
+    getJwtSecret(),
+    { expiresIn: '7d' }
+  );
+}
+
+/** Public auth config so the frontend knows whether Google OAuth Client ID is configured */
 export const getAuthConfig = (_req: Request, res: Response): void => {
   const googleClientId = getConfiguredGoogleClientId();
   res.json({
@@ -100,11 +109,20 @@ export const getAuthConfig = (_req: Request, res: Response): void => {
 
 /**
  * Official Google Sign-In / Sign-Up:
- * Verifies Google ID token with Google, stores/updates user + login record in backend data.json,
- * and returns signed session JWT immediately.
+ * Verifies Google ID token with Google, stores/updates user + login record in backend store,
+ * and returns a signed session JWT with jti revocation support.
  */
 export const googleAuth = async (req: Request, res: Response): Promise<void> => {
   try {
+    const expectedClientId = getConfiguredGoogleClientId();
+    if (!expectedClientId) {
+      res.status(503).json({
+        success: false,
+        error: 'Google OAuth Client ID is not configured on the server.'
+      });
+      return;
+    }
+
     const { credential, role } = req.body;
 
     if (!credential || typeof credential !== 'string') {
@@ -115,7 +133,7 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
       return;
     }
 
-    const googleCheck = await verifyGoogleIdToken(credential);
+    const googleCheck = await verifyGoogleIdToken(credential, expectedClientId);
     if (!googleCheck.valid || !googleCheck.payload) {
       res.status(401).json({
         success: false,
@@ -129,6 +147,7 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
     const googleName = (payload.name || payload.given_name || cleanEmail.split('@')[0]).trim();
     const googlePicture = payload.picture || '';
     const googleSub = payload.sub;
+    // Never allow self-escalation to 'admin' from request body
     const requestedRole: 'player' | 'owner' = role === 'owner' ? 'owner' : 'player';
     const nowIso = new Date().toISOString();
 
@@ -143,13 +162,14 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
       user.emailVerified = true;
       user.lastLoginAt = nowIso;
       user.loginCount = (user.loginCount || 0) + 1;
-      if (role === 'owner' || role === 'player') {
+      // Preserve explicit admin role if previously promoted; otherwise switch player/owner cleanly
+      if (user.role !== 'admin') {
         user.role = requestedRole;
       }
       store.updateUser(user);
     } else {
       user = {
-        id: `usr_g_${Date.now()}`,
+        id: `usr_g_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
         name: googleName,
         email: cleanEmail,
         avatarUrl: googlePicture || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(googleName)}`,
@@ -165,9 +185,8 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
       store.createUser(user);
     }
 
-    // Store login/sign-in audit entry persistently in backend data.json
     store.recordLoginEvent({
-      id: `lgn_${Date.now()}`,
+      id: `lgn_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
       userId: user.id,
       email: user.email,
       phone: user.phone || '',
@@ -180,11 +199,7 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
       userAgent: req.headers['user-agent']
     });
 
-    const token = jwt.sign(
-      { id: user.id, email: user.email, name: user.name, role: user.role },
-      JWT_SECRET,
-      { expiresIn: '14d' }
-    );
+    const token = issueSignedSessionToken(user);
 
     res.json({
       success: true,
@@ -219,4 +234,35 @@ export const getProfile = async (req: AuthenticatedRequest, res: Response): Prom
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message || 'Error fetching user profile' });
   }
+};
+
+export const refreshSessionToken = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  if (!req.userId) {
+    res.status(401).json({ success: false, error: 'Unauthorized' });
+    return;
+  }
+  const user = store.findUserById(req.userId);
+  if (!user) {
+    res.status(404).json({ success: false, error: 'User not found' });
+    return;
+  }
+
+  // Rotate token cleanly
+  revokeJwtToken(req.tokenJti, req.tokenExp);
+  const newToken = issueSignedSessionToken(user);
+  res.json({
+    success: true,
+    data: {
+      token: newToken,
+      user: serializeUser(user)
+    }
+  });
+};
+
+export const logoutSession = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+  revokeJwtToken(req.tokenJti, req.tokenExp);
+  res.json({
+    success: true,
+    message: 'Signed out cleanly on server.'
+  });
 };

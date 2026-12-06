@@ -43,6 +43,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [loginLogs, setLoginLogs] = useState<any[]>([]);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [commissionReport, setCommissionReport] = useState<any>(null);
   const [sports, setSports] = useState<Sport[]>([]);
 
   const [venueFilter, setVenueFilter] = useState<'all' | 'pending' | 'verified' | 'rejected'>('all');
@@ -54,13 +56,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const loadAllAdminData = async () => {
     try {
       setLoading(true);
-      const [ov, vList, bList, uList, lList, sList] = await Promise.all([
+      const [ov, vList, bList, uList, lList, sList, commData, audList] = await Promise.all([
         api.getAdminOverview(),
         api.getAdminVenues(),
         api.getAdminBookings(),
         api.getAdminUsers(),
         api.getAdminLoginLogs(),
         api.getAdminSports(),
+        api.getAdminCommissionsReport(),
+        api.getAdminAuditLogs(),
       ]);
       setOverview(ov);
       setVenues(vList);
@@ -68,6 +72,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       setUsers(uList);
       setLoginLogs(lList);
       setSports(sList);
+      setCommissionReport(commData);
+      setAuditLogs(audList);
     } catch (err: any) {
       onNotify('error', 'Admin Load Failed', err.message || 'Could not load admin dashboard data.');
     } finally {
@@ -127,15 +133,34 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   const handleSettleCommission = async (venue: Venue) => {
+    const refInput = window.prompt(
+      `Enter unique Settlement UTR / Bank Reference ID for ${venue.name} (₹${venue.unpaidCommission || 0}):`
+    );
+    if (!refInput || refInput.trim().length < 4) return;
     try {
       triggerHaptic('heavy');
       setBusyId(venue.id);
-      const res = await api.settleAdminVenueCommission(venue.id, venue.unpaidCommission || 0, 'ADMIN_VERIFIED');
+      const res = await api.settleAdminVenueCommission(venue.id, venue.unpaidCommission || 0, refInput.trim());
       onNotify('success', 'Commission Settled', res.message);
       await loadAllAdminData();
       onRefreshPublicData();
     } catch (err: any) {
       onNotify('error', 'Action Failed', err.message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleConfirmUpiPayment = async (booking: Booking, approved: boolean) => {
+    try {
+      triggerHaptic('medium');
+      setBusyId(booking.id);
+      const res = await api.confirmAdminBookingPayment(booking.id, approved);
+      onNotify(approved ? 'success' : 'info', 'Payment Reviewed', res.message);
+      await loadAllAdminData();
+      onRefreshPublicData();
+    } catch (err: any) {
+      onNotify('error', 'Payment Action Failed', err.message);
     } finally {
       setBusyId(null);
     }
@@ -681,30 +706,53 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     </p>
                     <p className="text-[11px] text-slate-400">
                       Amount: <strong className="text-white">₹{b.amount}</strong> • Method:{' '}
-                      {b.paymentMethod === 'upi' ? 'Direct UPI' : 'Pay at Venue'} ({b.paymentStatus})
+                      {b.paymentMethod === 'upi' ? 'Direct UPI' : b.paymentMethod === 'razorpay' ? 'Razorpay' : 'Pay at Venue'} ({b.paymentStatus})
+                      {b.utrReference ? ` • UTR: ${b.utrReference}` : ''}
                     </p>
                   </div>
 
-                  {b.status === 'confirmed' && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={busyId === b.id}
-                        onClick={() => handleBookingStatus(b, 'completed')}
-                        className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-xs font-bold"
-                      >
-                        Complete
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busyId === b.id}
-                        onClick={() => handleBookingStatus(b, 'cancelled')}
-                        className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 text-xs font-bold"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {b.paymentStatus === 'pending_verification' && b.status === 'confirmed' && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busyId === b.id}
+                          onClick={() => handleConfirmUpiPayment(b, true)}
+                          className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-400 hover:text-black text-amber-300 border border-amber-500/30 text-xs font-bold"
+                        >
+                          Verify UPI Paid
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === b.id}
+                          onClick={() => handleConfirmUpiPayment(b, false)}
+                          className="px-3 py-1.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 border border-rose-800/50 text-xs font-bold"
+                        >
+                          Reject UTR
+                        </button>
+                      </>
+                    )}
+                    {b.status === 'confirmed' && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busyId === b.id}
+                          onClick={() => handleBookingStatus(b, 'completed')}
+                          className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-xs font-bold"
+                        >
+                          Complete
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyId === b.id}
+                          onClick={() => handleBookingStatus(b, 'cancelled')}
+                          className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 text-xs font-bold"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -809,6 +857,67 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
               ))}
             </div>
+          </div>
+
+          {/* 5% Commission & Weekend Settlement Summary */}
+          {commissionReport && (
+            <div className="bg-[#111815] border border-[#1e2923] rounded-2xl p-5 space-y-4">
+              <h3 className="text-sm font-black text-white uppercase tracking-tight">
+                5% Commission Ledger &amp; Weekend Settlements
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-[#0a0f0d] border border-[#1e2923]">
+                  <span className="text-[10px] font-bold uppercase text-slate-500 block">Weekend Paid Bookings</span>
+                  <span className="text-lg font-black text-white">{commissionReport.weekendReport?.bookingsCount || 0}</span>
+                </div>
+                <div className="p-3 rounded-xl bg-[#0a0f0d] border border-[#1e2923]">
+                  <span className="text-[10px] font-bold uppercase text-slate-500 block">Weekend Gross Volume</span>
+                  <span className="text-lg font-black text-emerald-400">₹{commissionReport.weekendReport?.grossVolume || 0}</span>
+                </div>
+                <div className="p-3 rounded-xl bg-[#0a0f0d] border border-[#1e2923]">
+                  <span className="text-[10px] font-bold uppercase text-slate-500 block">Weekend 5% Fee</span>
+                  <span className="text-lg font-black text-amber-300">₹{commissionReport.weekendReport?.platformCommission || 0}</span>
+                </div>
+              </div>
+
+              {Array.isArray(commissionReport.settlements) && commissionReport.settlements.length > 0 && (
+                <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                  {commissionReport.settlements.map((stl: any) => (
+                    <div key={stl.id} className="p-2.5 rounded-xl bg-[#0a0f0d] border border-[#1e2923] flex items-center justify-between text-xs">
+                      <span>
+                        <strong className="text-white">{stl.venueName}</strong> • Ref <code className="text-sport-400">{stl.reference}</code>
+                      </span>
+                      <span className="text-emerald-400 font-bold">₹{stl.amount} ({new Date(stl.settledAt).toLocaleDateString()})</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Admin Action Audit Logs */}
+          <div className="bg-[#111815] border border-[#1e2923] rounded-2xl p-5 space-y-3">
+            <h3 className="text-sm font-black text-white uppercase tracking-tight">
+              Administrator Audit Trail ({auditLogs.length})
+            </h3>
+            {auditLogs.length === 0 ? (
+              <p className="text-xs text-slate-400">No admin actions recorded yet.</p>
+            ) : (
+              <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                {auditLogs.map((aud: any) => (
+                  <div key={aud.id} className="p-3 rounded-xl bg-[#0a0f0d] border border-[#1e2923] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div>
+                      <p className="font-bold text-white">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 uppercase mr-1.5">{aud.action}</span>
+                        {aud.details}
+                      </p>
+                      <p className="text-[10px] text-slate-500">By {aud.adminEmail} • IP: {aud.ipAddress || 'N/A'}</p>
+                    </div>
+                    <span className="text-[11px] text-slate-400">{new Date(aud.createdAt).toLocaleString()}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Login Audit Logs */}

@@ -36,7 +36,8 @@ import {
 import { Venue, Booking, User } from '../types';
 import { api } from '../services/api';
 import { triggerHaptic } from '../utils/device';
-import { snapshotAge, snapshotAgeDays, loadLocalSnapshot } from '../utils/disasterRecovery';
+
+const getIstDateStr = (): string => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().split('T')[0];
 
 interface OwnerPortalProps {
   user: User | null;
@@ -56,8 +57,10 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
   onUserUpdate,
 }) => {
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingVenue, setEditingVenue] = useState<Venue | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ownerBannerMsg, setOwnerBannerMsg] = useState<string | null>(null);
 
   // QR Pass check-in state
   const [scanRef, setScanRef] = useState('');
@@ -203,12 +206,17 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
   const handleConfirmSettle = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!settleVenue) return;
+    if (!settleRef.trim() || settleRef.trim().length < 4) {
+      alert('Please enter your UPI UTR / Transaction Reference ID (at least 4 characters).');
+      return;
+    }
     try {
       setSettling(true);
-      const res = await api.settleCommission(settleVenue.id, settleAmount, settleRef || 'UPI_TRANSFER');
+      const res = await api.settleCommission(settleVenue.id, settleAmount, settleRef.trim());
       triggerHaptic();
       setSettleSuccessMsg(res.message);
       onRefreshData();
+      loadCommissionReport();
       setTimeout(() => {
         setSettleVenue(null);
         setSettleSuccessMsg(null);
@@ -220,32 +228,32 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
     }
   };
 
-  // Data Backup & Restore
-  const [exportingBackup, setExportingBackup] = useState<boolean>(false);
-  const [restoringBackup, setRestoringBackup] = useState<boolean>(false);
-  const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  // Owner Commission Ledger & Weekend Settlement Report
+  const [commissionReport, setCommissionReport] = useState<any>(null);
+  const [loadingCommission, setLoadingCommission] = useState<boolean>(false);
 
-  // Local DR snapshot info (read from localStorage on mount)
-  const [localSnapAge, setLocalSnapAge] = useState<string>('—');
-  const [localSnapDays, setLocalSnapDays] = useState<number>(0);
-  const [localSnapCount, setLocalSnapCount] = useState<number>(0);
+  const loadCommissionReport = async () => {
+    if (!user || user.role !== 'owner') return;
+    try {
+      setLoadingCommission(true);
+      const report = await api.getOwnerCommissionReport();
+      setCommissionReport(report);
+    } catch {
+      // Ignored if not authorized
+    } finally {
+      setLoadingCommission(false);
+    }
+  };
 
   useEffect(() => {
-    const snap = loadLocalSnapshot();
-    if (snap) {
-      setLocalSnapAge(snapshotAge());
-      setLocalSnapDays(snapshotAgeDays());
-      setLocalSnapCount(snap.venuesCount);
+    if (isOwner) {
+      loadCommissionReport();
     }
-  }, []);
-
-  // System Health Monitor
-  const [healthData, setHealthData] = useState<any>(null);
-  const [loadingHealth, setLoadingHealth] = useState<boolean>(false);
+  }, [isOwner, venues.length, bookings.length]);
 
   // Offline / Walk-in Slot Blocker State
   const [blockVenueId, setBlockVenueId] = useState<string>('');
-  const [blockDate, setBlockDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [blockDate, setBlockDate] = useState<string>(() => getIstDateStr());
   const [slotMatrix, setSlotMatrix] = useState<any[]>([]);
   const [loadingSlotMatrix, setLoadingSlotMatrix] = useState<boolean>(false);
   const [blockedBookings, setBlockedBookings] = useState<Booking[]>([]);
@@ -311,61 +319,85 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
     }
   };
 
-  const handleLoadHealth = async () => {
+  const handleOpenEditVenue = (v: Venue) => {
+    setEditingVenue(v);
+    setName(v.name);
+    setArea(v.area);
+    setAddress(v.address || '');
+    setGoogleMapsUrl(v.googleMapsUrl || '');
+    setPitchType(v.pitchType || 'FIFA Standard AstroTurf');
+    setPricePerHour(v.pricePerHour);
+    setWeekendPrice(v.weekendPricePerHour || v.pricePerHour + 100);
+    setOpenHour(v.openHour);
+    setCloseHour(v.closeHour);
+    setSports(v.sports || ['cricket']);
+    setAmenitiesList(v.amenities || []);
+    setDescription(v.description || '');
+    setImages(v.images || []);
+    setOwnerFullName(v.ownerFullName || user?.name || '');
+    setOwnerPhone(v.ownerPhone || user?.phone || '');
+    setOwnerAltPhone(v.ownerAltPhone || '');
+    setGovernmentIdType(v.governmentIdType || 'Electricity Bill of Turf Facility');
+    setGovernmentIdNumber(v.governmentIdNumber || '');
+    setOwnershipDocProof(v.ownershipDocProof || '');
+    setOwnerUpiId(v.ownerUpiId || '');
+    setOwnerDeclaration(true);
+    setError(null);
+    setShowAddModal(true);
+  };
+
+  const handleOpenCreateVenue = () => {
+    setEditingVenue(null);
+    setName('');
+    setArea('Budhawarpet');
+    setAddress('');
+    setGoogleMapsUrl('');
+    setPitchType('FIFA Standard AstroTurf');
+    setPricePerHour(600);
+    setWeekendPrice(750);
+    setOpenHour(6);
+    setCloseHour(23);
+    setSports(['cricket']);
+    setAmenitiesList(['Floodlights', 'Parking', 'Drinking Water', 'Changing Rooms', 'Washrooms']);
+    setDescription('');
+    setImages([]);
+    setOwnerFullName(user?.name || '');
+    setOwnerPhone(user?.phone || '');
+    setOwnerAltPhone('');
+    setGovernmentIdNumber('');
+    setOwnershipDocProof('');
+    setOwnerUpiId('');
+    setOwnerDeclaration(false);
+    setError(null);
+    setShowAddModal(true);
+  };
+
+  const handleDeleteVenue = async (venue: Venue) => {
+    if (!window.confirm(`Delete "${venue.name}" permanently? Active upcoming bookings must be resolved first.`)) return;
     try {
-      setLoadingHealth(true);
-      const data = await api.getSystemHealth();
-      setHealthData(data);
+      setError(null);
+      triggerHaptic('heavy');
+      const res = await api.deleteOwnerVenue(venue.id);
+      setOwnerBannerMsg(res.message);
+      onRefreshData();
+      setTimeout(() => setOwnerBannerMsg(null), 5000);
     } catch (err: any) {
-      alert(err.message || 'Failed to load system health');
-    } finally {
-      setLoadingHealth(false);
+      setError(err.message || 'Failed to delete venue.');
     }
   };
 
-  const handleDownloadBackup = async () => {
+  const handleConfirmUpiPaid = async (bookingId: string) => {
     try {
-      setExportingBackup(true);
-      triggerHaptic();
-      const backupData = await api.exportBackup();
-      const jsonStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(backupData, null, 2));
-      const downloadAnchor = document.createElement('a');
-      downloadAnchor.setAttribute("href", jsonStr);
-      downloadAnchor.setAttribute("download", `bookmygame-backup-${new Date().toISOString().split('T')[0]}.json`);
-      document.body.appendChild(downloadAnchor);
-      downloadAnchor.click();
-      downloadAnchor.remove();
-      setBackupMessage('Database backup downloaded successfully to your device!');
-      setTimeout(() => setBackupMessage(null), 4000);
+      setError(null);
+      triggerHaptic('medium');
+      const res = await api.confirmOwnerUpiPayment(bookingId);
+      setOwnerBannerMsg(res.message);
+      onRefreshData();
+      loadCommissionReport();
+      setTimeout(() => setOwnerBannerMsg(null), 5000);
     } catch (err: any) {
-      alert(err.message || 'Failed to download backup');
-    } finally {
-      setExportingBackup(false);
+      setError(err.message || 'Failed to verify payment.');
     }
-  };
-
-  const handleFileRestore = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        setRestoringBackup(true);
-        const parsed = JSON.parse(event.target?.result as string);
-        const res = await api.restoreBackup(parsed);
-        triggerHaptic();
-        setBackupMessage(res.message);
-        onRefreshData();
-        setTimeout(() => setBackupMessage(null), 5000);
-      } catch (err: any) {
-        alert(err.message || 'Invalid backup JSON file');
-      } finally {
-        setRestoringBackup(false);
-        e.target.value = '';
-      }
-    };
-    reader.readAsText(file);
   };
 
   const handleVerifyPass = async (e: React.FormEvent) => {
@@ -459,33 +491,55 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
         throw new Error('Please enter a valid receiving UPI ID (e.g. yourname@okhdfcbank or 9876543210@ybl).');
       }
 
-      await api.addOwnerVenue({
-        name: name.trim(),
-        area: area.trim(),
-        address: address.trim(),
-        googleMapsUrl: googleMapsUrl.trim(),
-        pitchType: pitchType.trim(),
-        pricePerHour,
-        weekendPricePerHour: weekendPrice,
-        openHour,
-        closeHour,
-        sports,
-        amenities: amenitiesList,
-        description: description.trim(),
-        images,
-        ownerFullName: ownerFullName.trim(),
-        ownerPhone: ownerPhone.trim(),
-        ownerAltPhone: ownerAltPhone.trim(),
-        governmentIdType,
-        governmentIdNumber: governmentIdNumber.trim(),
-        ownershipDocProof,
-        ownerUpiId: upi,
-        bankAccountNumber: bankAccountNumber.trim(),
-        bankIfsc: bankIfsc.trim()
-      });
+      if (editingVenue) {
+        const res = await api.updateOwnerVenue(editingVenue.id, {
+          name: name.trim(),
+          area: area.trim(),
+          address: address.trim(),
+          googleMapsUrl: googleMapsUrl.trim(),
+          pitchType: pitchType.trim(),
+          pricePerHour,
+          weekendPricePerHour: weekendPrice,
+          openHour,
+          closeHour,
+          sports,
+          amenities: amenitiesList,
+          description: description.trim(),
+          images,
+          ownerUpiId: upi,
+        });
+        setOwnerBannerMsg(res.message);
+      } else {
+        const res = await api.addOwnerVenue({
+          name: name.trim(),
+          area: area.trim(),
+          address: address.trim(),
+          googleMapsUrl: googleMapsUrl.trim(),
+          pitchType: pitchType.trim(),
+          pricePerHour,
+          weekendPricePerHour: weekendPrice,
+          openHour,
+          closeHour,
+          sports,
+          amenities: amenitiesList,
+          description: description.trim(),
+          images,
+          ownerFullName: ownerFullName.trim(),
+          ownerPhone: ownerPhone.trim(),
+          ownerAltPhone: ownerAltPhone.trim(),
+          governmentIdType,
+          governmentIdNumber: governmentIdNumber.trim(),
+          ownershipDocProof,
+          ownerUpiId: upi,
+          bankAccountNumber: bankAccountNumber.trim(),
+          bankIfsc: bankIfsc.trim()
+        });
+        setOwnerBannerMsg(res.message);
+      }
 
       triggerHaptic();
       setShowAddModal(false);
+      setEditingVenue(null);
       setName('');
       setAddress('');
       setGoogleMapsUrl('');
@@ -494,6 +548,7 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
       setOwnershipDocProof('');
       setOwnerDeclaration(false);
       onRefreshData();
+      setTimeout(() => setOwnerBannerMsg(null), 6000);
     } catch (err: any) {
       setError(err.message || 'Error listing venue');
     } finally {
@@ -530,7 +585,7 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
           <button
             onClick={() => {
               triggerHaptic();
-              setShowAddModal(true);
+              handleOpenCreateVenue();
             }}
             className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-sport-500 hover:bg-sport-400 text-black font-extrabold text-xs shadow-glow transition self-start active:scale-95"
           >
@@ -539,6 +594,13 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
           </button>
         )}
       </div>
+
+      {ownerBannerMsg && (
+        <div className="p-3.5 rounded-2xl bg-sport-500/15 border border-sport-500/40 text-sport-300 text-xs flex items-center space-x-2">
+          <CheckCircle2 className="w-4 h-4 text-sport-400 flex-shrink-0" />
+          <span className="font-semibold">{ownerBannerMsg}</span>
+        </div>
+      )}
 
       {/* Onboarding State if not owner */}
       {!isOwner && (
@@ -549,7 +611,7 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
           <div>
             <h3 className="text-lg font-black text-white uppercase">List your venue in Kurnool</h3>
             <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-              Accept live online bookings for your badminton court, cricket turf, or sports complex without paying any commission fees.
+              Accept live online bookings for your badminton court, cricket turf, pickleball turf, or sports complex and keep 100% of your court fee.
             </p>
           </div>
 
@@ -707,7 +769,7 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
               <button
                 onClick={() => {
                   triggerHaptic();
-                  setShowAddModal(true);
+                  handleOpenCreateVenue();
                 }}
                 className="px-3 py-1.5 rounded-xl bg-sport-500 hover:bg-sport-400 text-black font-extrabold text-xs shadow-glow-sm transition flex items-center space-x-1"
               >
@@ -723,12 +785,12 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                 </div>
                 <h4 className="text-sm font-bold text-white uppercase">No Turfs Registered Under Your Account Yet</h4>
                 <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                  All pre-loaded dummy venues have been removed. Register your authentic sports turf with photos, verified ownership proof & receiving UPI to start accepting player reservations!
+                  Register your authentic sports turf with photos, verified ownership proof &amp; receiving UPI. Once approved by an Administrator, it goes live!
                 </p>
                 <button
                   onClick={() => {
                     triggerHaptic();
-                    setShowAddModal(true);
+                    handleOpenCreateVenue();
                   }}
                   className="px-5 py-2.5 rounded-xl bg-sport-500 hover:bg-sport-400 text-black font-extrabold text-xs shadow-glow transition active:scale-95"
                 >
@@ -737,12 +799,23 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
               </div>
             ) : (
               <div className="divide-y divide-[#1e2923]">
-                {venues.map((venue) => (
+                {venues.map((venue) => {
+                  const verStatus = venue.verificationStatus || (venue.isVerified ? 'verified' : 'pending');
+                  return (
                   <div key={venue.id} className="py-4 space-y-2">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
-                        <div className="flex items-center space-x-2">
+                        <div className="flex items-center flex-wrap gap-1.5">
                           <h4 className="text-sm font-bold text-white">{venue.name}</h4>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
+                            verStatus === 'verified'
+                              ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                              : verStatus === 'rejected'
+                              ? 'bg-rose-950/60 text-rose-300 border border-rose-800'
+                              : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                          }`}>
+                            {verStatus === 'verified' ? 'Admin Verified' : verStatus === 'rejected' ? 'Rejected' : 'Pending Verification'}
+                          </span>
                           <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                             venue.isCommissionBlocked
                               ? 'bg-rose-950 border border-rose-800 text-rose-400'
@@ -754,11 +827,18 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                           </span>
                         </div>
                         <span className="text-xs text-slate-400 block mt-0.5">
-                          {venue.area}, Kurnool • ₹{venue.pricePerHour}/hr
+                          {venue.area}, Kurnool • ₹{venue.pricePerHour}/hr ({venue.openHour}:00–{venue.closeHour}:00)
                         </span>
                       </div>
 
-                      <div className="flex items-center space-x-2 self-start sm:self-auto">
+                      <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                        <button
+                          onClick={() => handleOpenEditVenue(venue)}
+                          className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#16201b] text-slate-200 border border-[#1e2923] hover:border-sport-500/40 transition flex items-center space-x-1"
+                        >
+                          <Edit2 className="w-3 h-3 text-sport-400" />
+                          <span>Edit</span>
+                        </button>
                         <button
                           onClick={() => handleOpenSettle(venue)}
                           className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#16201b] text-sport-400 border border-sport-500/30 hover:border-sport-500/60 transition"
@@ -767,13 +847,21 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                         </button>
                         <button
                           onClick={() => handleToggleActive(venue.id)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                          disabled={verStatus !== 'verified' || Boolean(venue.isCommissionBlocked)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition disabled:opacity-40 ${
                             venue.isActive
                               ? 'bg-rose-950/40 text-rose-300 border-rose-800/60 hover:bg-rose-900/50'
                               : 'bg-sport-500 text-black border-sport-400'
                           }`}
                         >
                           {venue.isActive ? 'Pause' : 'Activate'}
+                        </button>
+                        <button
+                          onClick={() => handleDeleteVenue(venue)}
+                          className="p-1.5 rounded-xl text-xs bg-rose-950/30 text-rose-400 border border-rose-900/50 hover:bg-rose-900/50 transition"
+                          title="Delete Facility"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
@@ -827,163 +915,62 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                     </div>
 
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
 
-          {/* Data Backup & System Monitor Card */}
+          {/* 5% Commission Ledger & Weekend Settlement Report Card */}
           <div className="bg-[#111815] border border-[#1e2923] rounded-2xl p-5 space-y-4">
             <div className="flex items-center justify-between flex-wrap gap-3">
               <div className="flex items-center space-x-2">
-                <Database className="w-5 h-5 text-blue-400" />
+                <Wallet className="w-5 h-5 text-sport-400" />
                 <div>
-                  <h3 className="text-sm font-black text-white uppercase tracking-tight">Data Backup & System Health</h3>
-                  <p className="text-[11px] text-slate-400">Export your venue & booking data before any redeployment</p>
+                  <h3 className="text-sm font-black text-white uppercase tracking-tight">5% Commission &amp; Weekend Settlement Report</h3>
+                  <p className="text-[11px] text-slate-400">Traceable commission accruals, reversals &amp; partner settlements</p>
                 </div>
               </div>
               <button
-                onClick={handleLoadHealth}
-                disabled={loadingHealth}
-                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#16201b] text-blue-400 border border-blue-500/30 hover:border-blue-500/60 transition disabled:opacity-40"
+                type="button"
+                onClick={loadCommissionReport}
+                disabled={loadingCommission}
+                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#16201b] text-sport-400 border border-sport-500/30 hover:border-sport-500/60 transition disabled:opacity-40"
               >
-                {loadingHealth ? 'Loading...' : 'Check Server Status'}
+                {loadingCommission ? 'Refreshing...' : 'Refresh Ledger'}
               </button>
             </div>
 
-            {/* Success / restore message */}
-            {backupMessage && (
-              <div className="p-3 rounded-xl bg-sport-500/10 border border-sport-500/40 text-sport-400 text-xs flex items-center space-x-2">
-                <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-                <span>{backupMessage}</span>
-              </div>
-            )}
+            {commissionReport && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div className="p-3 rounded-xl bg-[#0a0f0d] border border-[#1e2923]">
+                    <span className="text-[10px] uppercase font-bold text-slate-500 block">Weekend Paid Bookings</span>
+                    <span className="text-lg font-black text-white">{commissionReport.weekendReport?.bookingsCount || 0}</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#0a0f0d] border border-[#1e2923]">
+                    <span className="text-[10px] uppercase font-bold text-slate-500 block">Weekend Turf Earnings</span>
+                    <span className="text-lg font-black text-emerald-400">₹{commissionReport.weekendReport?.turfEarnings || 0}</span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-[#0a0f0d] border border-[#1e2923]">
+                    <span className="text-[10px] uppercase font-bold text-slate-500 block">Weekend 5% Fee</span>
+                    <span className="text-lg font-black text-amber-300">₹{commissionReport.weekendReport?.platformCommission || 0}</span>
+                  </div>
+                </div>
 
-            {/* Auto-snapshot status row */}
-            <div className={`flex items-center justify-between px-3 py-2 rounded-xl text-[11px] border ${
-              localSnapDays > 3
-                ? 'bg-amber-950/30 border-amber-800/50 text-amber-300'
-                : localSnapCount > 0
-                ? 'bg-[#16201b] border-sport-500/20 text-sport-400'
-                : 'bg-[#0a0f0d] border-[#1e2923] text-slate-500'
-            }`}>
-              <div className="flex items-center space-x-2">
-                {localSnapDays > 3
-                  ? <Clock className="w-3.5 h-3.5 text-amber-400" />
-                  : localSnapCount > 0
-                  ? <ShieldCheck className="w-3.5 h-3.5 text-sport-400" />
-                  : <Database className="w-3.5 h-3.5" />
-                }
-                <span>
-                  {localSnapCount > 0
-                    ? `Auto-snapshot: ${localSnapCount} venues saved ${localSnapAge} in browser cache`
-                    : 'No local snapshot yet — open Manager Console to trigger one'}
-                </span>
-              </div>
-              {localSnapDays > 3 && (
-                <span className="font-bold text-amber-400 ml-2 whitespace-nowrap">⚠ Stale — download fresh backup</span>
-              )}
-            </div>
-
-            {/* Backup actions */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {/* Download Backup */}
-              <div className="p-3 rounded-xl bg-[#0a0f0d] border border-[#1e2923] space-y-2">
-                <div className="flex items-center space-x-2">
-                  <Download className="w-4 h-4 text-sport-400" />
-                  <span className="text-xs font-bold text-white">Export Backup</span>
-                </div>
-                <p className="text-[11px] text-slate-400">Download a JSON snapshot of all venues, bookings & reviews to your device.</p>
-                <button
-                  onClick={handleDownloadBackup}
-                  disabled={exportingBackup}
-                  className="w-full py-2 rounded-xl bg-sport-500 hover:bg-sport-400 text-black font-extrabold text-xs shadow-glow-sm transition disabled:opacity-40 active:scale-95"
-                >
-                  {exportingBackup ? 'Exporting...' : '⬇ Download Backup JSON'}
-                </button>
-              </div>
-
-              {/* Restore Backup */}
-              <div className="p-3 rounded-xl bg-[#0a0f0d] border border-[#1e2923] space-y-2">
-                <div className="flex items-center space-x-2">
-                  <Upload className="w-4 h-4 text-amber-400" />
-                  <span className="text-xs font-bold text-white">Restore Backup</span>
-                </div>
-                <p className="text-[11px] text-slate-400">Upload a previously exported JSON file to restore data after a Render redeploy.</p>
-                <label className={`w-full py-2 rounded-xl font-extrabold text-xs text-center border transition cursor-pointer block ${
-                  restoringBackup
-                    ? 'bg-slate-800 text-slate-500 border-slate-700 cursor-not-allowed'
-                    : 'bg-amber-950/40 text-amber-300 border-amber-800/50 hover:bg-amber-900/50'
-                }`}>
-                  {restoringBackup ? 'Restoring...' : '⬆ Upload & Restore JSON'}
-                  <input
-                    type="file"
-                    accept=".json"
-                    className="hidden"
-                    disabled={restoringBackup}
-                    onChange={handleFileRestore}
-                  />
-                </label>
-              </div>
-            </div>
-
-            {/* System Health Panel (shown after clicking Check Server Status) */}
-            {healthData && (
-              <div className="mt-2 p-3 rounded-xl bg-[#0a0f0d] border border-[#1e2923] space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-white">Server Status</span>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
-                    healthData.status === 'healthy'
-                      ? 'bg-sport-500/10 text-sport-400 border border-sport-500/30'
-                      : healthData.status === 'warning'
-                      ? 'bg-amber-950/50 text-amber-400 border border-amber-700'
-                      : 'bg-rose-950/50 text-rose-400 border border-rose-800'
-                  }`}>
-                    {healthData.status}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                  <div className="bg-[#111815] p-2 rounded-lg">
-                    <span className="text-slate-500 block">Uptime</span>
-                    <span className="text-white font-bold">{healthData.uptimeFormatted}</span>
-                  </div>
-                  <div className="bg-[#111815] p-2 rounded-lg">
-                    <span className="text-slate-500 block">Total Requests</span>
-                    <span className="text-white font-bold">{healthData.totalRequests?.toLocaleString()}</span>
-                  </div>
-                  <div className="bg-[#111815] p-2 rounded-lg">
-                    <span className="text-slate-500 block">Memory Used</span>
-                    <span className="text-white font-bold">{healthData.memory?.heapUsedMB} MB</span>
-                  </div>
-                  <div className="bg-[#111815] p-2 rounded-lg">
-                    <span className="text-slate-500 block">Errors Logged</span>
-                    <span className={`font-bold ${healthData.errorCount > 0 ? 'text-rose-400' : 'text-sport-400'}`}>
-                      {healthData.errorCount}
-                    </span>
-                  </div>
-                </div>
-                <div className="grid grid-cols-3 gap-2 text-[11px]">
-                  <div className="bg-[#111815] p-2 rounded-lg">
-                    <span className="text-slate-500 block">Venues</span>
-                    <span className="text-white font-bold">{healthData.database?.venues}</span>
-                  </div>
-                  <div className="bg-[#111815] p-2 rounded-lg">
-                    <span className="text-slate-500 block">Bookings</span>
-                    <span className="text-white font-bold">{healthData.database?.bookings}</span>
-                  </div>
-                  <div className="bg-[#111815] p-2 rounded-lg">
-                    <span className="text-slate-500 block">Last Auto-Backup</span>
-                    <span className="text-white font-bold">{healthData.lastBackup ? new Date(healthData.lastBackup).toLocaleTimeString() : '—'}</span>
-                  </div>
-                </div>
-                {healthData.recentErrors && healthData.recentErrors.length > 0 && (
-                  <div className="space-y-1">
-                    <span className="text-[10px] text-rose-400 font-bold uppercase">Recent Errors</span>
-                    {healthData.recentErrors.slice(0, 3).map((e: any) => (
-                      <div key={e.id} className="text-[10px] text-rose-300 bg-rose-950/30 px-2 py-1 rounded font-mono truncate">
-                        [{e.status}] {e.method} {e.url} — {e.message}
-                      </div>
-                    ))}
+                {Array.isArray(commissionReport.settlements) && commissionReport.settlements.length > 0 && (
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-black uppercase text-slate-400">Settlement History</span>
+                    <div className="space-y-1 max-h-40 overflow-y-auto">
+                      {commissionReport.settlements.slice(0, 5).map((stl: any) => (
+                        <div key={stl.id} className="p-2.5 rounded-xl bg-[#0a0f0d] border border-[#1e2923] flex items-center justify-between text-xs">
+                          <span>
+                            <strong className="text-white">{stl.venueName}</strong> • Ref <code className="text-sport-400">{stl.reference}</code>
+                          </span>
+                          <span className="text-emerald-400 font-bold">₹{stl.amount} ({new Date(stl.settledAt).toLocaleDateString()})</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
@@ -1017,7 +1004,7 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                 <input
                   type="date"
                   value={blockDate}
-                  min={new Date().toISOString().split('T')[0]}
+                  min={getIstDateStr()}
                   onChange={(e) => setBlockDate(e.target.value)}
                   className="px-2.5 py-1.5 rounded-xl bg-[#0a0f0d] border border-[#1e2923] text-xs text-white focus:outline-none focus:border-sport-500"
                 />
@@ -1211,14 +1198,27 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                             <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
                               b.status === 'completed'
                                 ? 'bg-blue-500/10 text-blue-400'
-                                : b.status === 'cancelled'
+                                : b.status === 'cancelled' || b.status === 'expired'
                                 ? 'bg-rose-500/10 text-rose-400'
                                 : 'bg-sport-500/10 text-sport-400'
                             }`}>
                               {b.status}
                             </span>
+                            {b.paymentStatus === 'pending_verification' && (
+                              <span className="block text-[10px] text-amber-300 font-mono mt-1">
+                                UTR: {b.utrReference}
+                              </span>
+                            )}
                           </td>
                           <td className="py-3 text-right space-x-1 whitespace-nowrap">
+                            {b.paymentStatus === 'pending_verification' && b.status === 'confirmed' && (
+                              <button
+                                onClick={() => handleConfirmUpiPaid(b.id)}
+                                className="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 hover:bg-amber-400 hover:text-black font-bold text-[11px] transition"
+                              >
+                                Confirm UPI
+                              </button>
+                            )}
                             {b.status === 'confirmed' && (
                               <>
                                 <button
@@ -1260,7 +1260,9 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                   <Building2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-black text-white uppercase tracking-tight">Register & Verify Sports Turf</h3>
+                  <h3 className="text-base font-black text-white uppercase tracking-tight">
+                    {editingVenue ? `Edit Facility: ${editingVenue.name}` : 'Register & Verify Sports Turf'}
+                  </h3>
                   <p className="text-[11px] text-slate-400">Kurnool Official Venue Onboarding • Direct Player UPI Payments</p>
                 </div>
               </div>
@@ -1727,7 +1729,11 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                   disabled={isSubmitting}
                   className="px-6 py-2.5 rounded-xl bg-sport-500 hover:bg-sport-400 text-black font-extrabold text-xs shadow-glow transition active:scale-95 disabled:opacity-40"
                 >
-                  {isSubmitting ? 'Verifying & Registering...' : 'Publish Verified Turf'}
+                  {isSubmitting
+                    ? 'Saving...'
+                    : editingVenue
+                    ? 'Save Facility Changes'
+                    : 'Submit Turf for Admin Verification'}
                 </button>
               </div>
 
@@ -1796,12 +1802,14 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
               </div>
 
               <div>
-                <label className="text-slate-300 font-bold block mb-1">UPI UTR / Reference ID (Optional)</label>
+                <label className="text-slate-300 font-bold block mb-1">UPI UTR / Reference ID *</label>
                 <input
                   type="text"
                   value={settleRef}
                   onChange={(e) => setSettleRef(e.target.value)}
                   placeholder="e.g. 439201948291"
+                  required
+                  minLength={4}
                   className="w-full px-3 py-2 rounded-xl bg-[#16201b] border border-[#1e2923] text-white font-mono"
                 />
               </div>

@@ -1,22 +1,19 @@
 import { Request, Response, NextFunction } from 'express';
 
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 /**
  * XSS & Injection Sanitizer
- * Strips script tags, HTML tags, event handlers, and null bytes from input strings.
+ * Strips script tags, HTML tags, event handlers, javascript URIs, and null bytes.
  */
 function sanitizeString(val: string): string {
   if (typeof val !== 'string') return val;
 
   return val
-    // Remove null bytes
     .replace(/\0/g, '')
-    // Remove script tags and contents
     .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
-    // Remove HTML tags
     .replace(/<\/?[^>]+(>|$)/g, '')
-    // Remove dangerous inline event handlers (onerror=, onload=, onclick=)
     .replace(/on\w+\s*=/gi, '')
-    // Remove javascript pseudo-protocol
     .replace(/javascript\s*:/gi, '')
     .trim();
 }
@@ -32,8 +29,10 @@ function sanitizeObject(obj: any): any {
 
   const cleaned: Record<string, any> = {};
   for (const key of Object.keys(obj)) {
-    // Preserve base64 image strings from excessive tag stripping
-    if (key === 'images' || key === 'avatarUrl' || key === 'ownershipDocProof') {
+    if (DANGEROUS_KEYS.has(key)) {
+      continue;
+    }
+    if (key === 'images' || key === 'avatarUrl' || key === 'ownershipDocProof' || key === 'credential') {
       cleaned[key] = obj[key];
     } else {
       cleaned[key] = sanitizeObject(obj[key]);

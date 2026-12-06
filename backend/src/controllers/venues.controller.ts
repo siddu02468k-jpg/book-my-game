@@ -1,7 +1,9 @@
 import { Request, Response } from 'express';
+import crypto from 'crypto';
 import { store } from '../db/store';
 import { AuthenticatedRequest } from '../middleware/auth';
 import { Review } from '../types';
+import { getIstNowParts, isValidDateString } from '../utils/validation';
 
 export const getVenues = (req: Request, res: Response): void => {
   const sport = req.query.sport as string | undefined;
@@ -26,13 +28,21 @@ export const getVenueBySlug = (req: Request, res: Response): void => {
   res.json({ success: true, data: { ...venue, reviews } });
 };
 
-export const getVenueSlots = (req: Request, res: Response): void => {
+export const getVenueSlots = (req: AuthenticatedRequest, res: Response): void => {
   const venueId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-  const date = (req.query.date as string) || new Date().toISOString().split('T')[0];
+  const date = (req.query.date as string) || getIstNowParts().dateStr;
+
+  if (!isValidDateString(date)) {
+    res.status(400).json({ success: false, error: 'Invalid date parameter (expected YYYY-MM-DD).' });
+    return;
+  }
 
   const venue = store.getVenueById(venueId);
-  if (!venue) {
-    res.status(404).json({ success: false, error: 'Venue not found' });
+  const isOwnerOrAdmin = Boolean(
+    venue && req.userId && (venue.ownerId === req.userId || req.userIsAdmin || req.userRole === 'admin')
+  );
+  if (!venue || (!isOwnerOrAdmin && (!venue.isActive || !venue.isVerified || venue.verificationStatus !== 'verified'))) {
+    res.status(404).json({ success: false, error: 'Venue not found or unavailable.' });
     return;
   }
 
@@ -49,12 +59,12 @@ export const getAreas = (_req: Request, res: Response): void => {
   const venues = store.getVenues();
   const venueAreas = Array.from(new Set(venues.map(v => v.area)));
   const defaultAreas = [
-    'Budhawarpet', 
-    'Joharapuram', 
-    'B-Camp', 
-    'Gayatri Estate', 
-    'Venkayapalli', 
-    'Collectorate Road', 
+    'Budhawarpet',
+    'Joharapuram',
+    'B-Camp',
+    'Gayatri Estate',
+    'Venkayapalli',
+    'Collectorate Road',
     'Nandyal Road'
   ];
   const combined = Array.from(new Set([...defaultAreas, ...venueAreas])).filter(Boolean);
@@ -62,32 +72,43 @@ export const getAreas = (_req: Request, res: Response): void => {
 };
 
 export const addVenueReview = (req: AuthenticatedRequest, res: Response): void => {
+  if (!req.userId) {
+    res.status(401).json({ success: false, error: 'Please sign in to submit a venue review.' });
+    return;
+  }
+
   const venueId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const { rating, comment, authorName } = req.body;
 
-  if (!rating || !comment) {
-    res.status(400).json({ success: false, error: 'Rating and comment are required' });
+  if (!rating || !comment || String(comment).trim().length < 3) {
+    res.status(400).json({ success: false, error: 'Rating (1-5) and a comment are required.' });
     return;
   }
 
   const venue = store.getVenueById(venueId);
-  if (!venue) {
-    res.status(404).json({ success: false, error: 'Venue not found' });
+  if (!venue || !venue.isVerified) {
+    res.status(404).json({ success: false, error: 'Venue not found.' });
     return;
   }
 
-  // Sanitize comment to strip any raw HTML / scripts
   const sanitizedComment = String(comment)
     .replace(/<[^>]*>?/gm, '')
     .trim()
     .slice(0, 500);
 
+  const numericRating = Math.min(5, Math.max(1, Math.round(Number(rating) || 5)));
+  const user = store.findUserById(req.userId);
+  const safeAuthor = String(authorName || user?.name || 'Verified Player')
+    .replace(/<[^>]*>?/gm, '')
+    .trim()
+    .slice(0, 50);
+
   const newReview: Review = {
-    id: `rev_${Date.now()}`,
+    id: `rev_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
     venueId,
-    userId: req.userId || 'usr_player_1',
-    authorName: String(authorName || req.userEmail || 'Player from Kurnool').replace(/<[^>]*>?/gm, '').trim().slice(0, 50),
-    rating: Math.min(5, Math.max(1, Number(rating) || 5)),
+    userId: req.userId,
+    authorName: safeAuthor,
+    rating: numericRating,
     comment: sanitizedComment,
     createdAt: new Date().toISOString()
   };

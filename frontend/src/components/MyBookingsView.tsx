@@ -45,6 +45,20 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
             <span className="uppercase">Played</span>
           </span>
         );
+      case 'pending_payment':
+        return (
+          <span className="flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-300 border border-amber-500/30">
+            <Clock className="w-3 h-3" />
+            <span className="uppercase">Payment Hold</span>
+          </span>
+        );
+      case 'expired':
+        return (
+          <span className="flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-400 border border-slate-700">
+            <XCircle className="w-3 h-3" />
+            <span className="uppercase">Hold Expired</span>
+          </span>
+        );
       case 'cancelled':
         return (
           <span className="flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20">
@@ -157,7 +171,15 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
                   <div>
                     <span className="text-[10px] text-slate-500 block">Amount</span>
                     <span className="font-bold text-white">₹{booking.amount}</span>
-                    <span className="text-[10px] text-slate-400 ml-1">({booking.paymentStatus === 'paid' ? 'Paid' : 'Pay at venue'})</span>
+                    <span className="text-[10px] text-slate-400 ml-1">
+                      ({booking.paymentStatus === 'paid'
+                        ? 'Paid'
+                        : booking.paymentStatus === 'pending_verification'
+                        ? 'UTR Pending Review'
+                        : booking.paymentStatus === 'refunded'
+                        ? 'Refunded'
+                        : 'Pay at venue'})
+                    </span>
                   </div>
                   <div>
                     <span className="text-[10px] text-slate-500 block">Player</span>

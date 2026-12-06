@@ -1,8 +1,18 @@
 import { Response } from 'express';
+import crypto from 'crypto';
 import { store } from '../db/store';
 import { AuthenticatedRequest } from '../middleware/auth';
-import { Booking } from '../types';
+import { Booking, PaymentMethod } from '../types';
 import { generateOwnerWhatsAppAlert } from '../utils/whatsappNotification';
+import {
+  getIstNowParts,
+  isValidDateString,
+  istSlotToEpochMs,
+  normalizeIndianPhone,
+  roundCurrency,
+} from '../utils/validation';
+
+const HOLD_MINUTES = 10;
 
 export const createBooking = (req: AuthenticatedRequest, res: Response): void => {
   try {
@@ -10,128 +20,161 @@ export const createBooking = (req: AuthenticatedRequest, res: Response): void =>
       venueId,
       sportSlug,
       date,
-      startHour,
-      hours = 1,
+      startHour: rawStartHour,
+      hours: rawHours = 1,
       playerName,
       playerPhone,
-      playersCount = 2,
+      playersCount: rawPlayersCount = 2,
+      paymentMethod: rawPaymentMethod = 'pay_at_venue',
       notes
     } = req.body;
 
-    if (!venueId || !sportSlug || !date || startHour === undefined || !playerName || !playerPhone) {
+    if (!venueId || !sportSlug || !date || rawStartHour === undefined || !playerName || !playerPhone) {
       res.status(400).json({
         success: false,
-        error: 'Missing required booking fields (venueId, sportSlug, date, startHour, playerName, playerPhone)'
+        error: 'Missing required booking fields (venueId, sportSlug, date, startHour, playerName, playerPhone).'
       });
       return;
     }
 
-    const venue = store.getVenueById(venueId);
-    if (!venue) {
-      res.status(404).json({ success: false, error: 'Venue does not exist' });
-      return;
-    }
-
-    if (!venue.isActive || venue.isCommissionBlocked) {
+    if (!isValidDateString(date)) {
       res.status(400).json({
         success: false,
-        error: 'This venue is currently paused and cannot accept new bookings at this time. Please choose another venue.'
+        error: 'Invalid booking date. Expected YYYY-MM-DD.'
       });
       return;
     }
 
-    const endHour = startHour + hours;
-
-    // Check operating hours boundary
-    if (startHour < venue.openHour || endHour > venue.closeHour) {
+    const istToday = getIstNowParts().dateStr;
+    if (date < istToday) {
       res.status(400).json({
         success: false,
-        error: `Selected time outside venue operating hours (${venue.openHour}:00 - ${venue.closeHour}:00)`
+        error: 'Cannot create a booking for a past date.'
       });
       return;
     }
 
-    // Double-booking check: verify all requested hours are free
-    const slots = store.getVenueSlots(venueId, date);
-    for (let h = startHour; h < endHour; h++) {
-      const slot = slots.find(s => s.hour === h);
-      if (!slot) {
-        res.status(400).json({ success: false, error: `Hour ${h}:00 is not a valid slot` });
-        return;
-      }
-      if (slot.isBooked) {
-        res.status(409).json({
-          success: false,
-          error: `Slot ${slot.timeString} is already booked. Please choose another time.`
-        });
-        return;
-      }
-      if (slot.isPast) {
-        res.status(400).json({
-          success: false,
-          error: `Slot ${slot.timeString} has already passed.`
-        });
-        return;
-      }
+    const startHour = Number(rawStartHour);
+    const hours = Number(rawHours);
+    if (!Number.isInteger(startHour) || startHour < 0 || startHour > 23) {
+      res.status(400).json({ success: false, error: 'Invalid startHour (must be an integer 0–23).' });
+      return;
+    }
+    if (!Number.isInteger(hours) || hours < 1 || hours > 6) {
+      res.status(400).json({ success: false, error: 'Booking duration must be between 1 and 6 hours.' });
+      return;
     }
 
-    // Calculate rate
-    const checkDate = new Date(date);
-    const dayOfWeek = checkDate.getDay();
-    const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
-    const hourlyRate = (isWeekend && venue.weekendPricePerHour) ? venue.weekendPricePerHour : venue.pricePerHour;
-    const baseAmount = hourlyRate * hours; // Turf owner's full price (e.g. ₹1,000)
+    const cleanName = String(playerName).trim();
+    if (cleanName.length < 2 || cleanName.length > 80) {
+      res.status(400).json({ success: false, error: 'Valid player name (2–80 characters) is required.' });
+      return;
+    }
 
-    // Method 1: Add 5% Platform Fee on top (Customer pays ₹1,050; Turf Owner keeps ₹1,000, Platform gets ₹50)
-    const commissionRate = venue.commissionRate || 0.05;
-    const platformCommission = Math.round(baseAmount * commissionRate); // e.g. ₹50
-    const totalAmount = baseAmount + platformCommission; // e.g. ₹1,050
-    const turfEarnings = baseAmount; // Turf owner receives 100% of their base fee (₹1,000)
-    const venueOwnerUpiId = venue.ownerUpiId || 'bookmygame@upi';
+    const normalizedPhone = normalizeIndianPhone(String(playerPhone));
+    if (!normalizedPhone) {
+      res.status(400).json({ success: false, error: 'Valid 10-digit Indian mobile number is required.' });
+      return;
+    }
 
-    // Generate reference ID e.g. BMG-829103
-    const randomCode = Math.floor(100000 + Math.random() * 900000);
-    const bookingRef = `BMG-${randomCode}`;
+    const playersCount = Number(rawPlayersCount);
+    if (!Number.isInteger(playersCount) || playersCount < 1 || playersCount > 40) {
+      res.status(400).json({ success: false, error: 'Players count must be between 1 and 40.' });
+      return;
+    }
 
-    const newBooking: Booking = {
-      id: `bkg_${Date.now()}`,
-      bookingRef,
-      userId: req.userId || 'guest_user',
-      userEmail: req.userEmail || 'guest@bookmygame.in',
-      venueId: venue.id,
-      venueName: venue.name,
-      venueArea: venue.area,
-      sportSlug,
-      sportName: sportSlug.charAt(0).toUpperCase() + sportSlug.slice(1),
-      date,
-      startHour,
-      endHour,
-      hours,
-      playerName,
-      playerPhone,
-      playersCount: Number(playersCount),
-      baseAmount,
-      platformCommission,
-      amount: totalAmount,
-      turfEarnings,
-      status: 'confirmed',
-      paymentStatus: 'unpaid',
-      paymentMethod: (req.body.paymentMethod as any) || 'pay_at_venue',
-      venueOwnerUpiId,
-      commissionSettled: false,
-      notes,
-      createdAt: new Date().toISOString()
-    };
+    const allowedMethods: PaymentMethod[] = ['pay_at_venue', 'upi', 'razorpay'];
+    const paymentMethod: PaymentMethod = allowedMethods.includes(rawPaymentMethod)
+      ? rawPaymentMethod
+      : 'pay_at_venue';
 
-    const waAlert = generateOwnerWhatsAppAlert(newBooking, venue);
-    newBooking.ownerWhatsAppAlertUrl = waAlert.url;
+    const cleanSportSlug = String(sportSlug).trim().toLowerCase();
 
-    const saved = store.createBooking(newBooking);
+    const venueCheck = store.getVenueById(String(venueId));
+    if (!venueCheck) {
+      res.status(404).json({ success: false, error: 'Venue does not exist.' });
+      return;
+    }
+
+    if (Array.isArray(venueCheck.sports) && venueCheck.sports.length > 0 && !venueCheck.sports.includes(cleanSportSlug)) {
+      res.status(400).json({
+        success: false,
+        error: `Selected sport "${cleanSportSlug}" is not offered at ${venueCheck.name}.`
+      });
+      return;
+    }
+
+    const atomicResult = store.createBookingAtomic((venue) => {
+      const endHour = startHour + hours;
+      const checkDate = new Date(`${date}T12:00:00Z`);
+      const dayOfWeek = checkDate.getUTCDay();
+      const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+      const hourlyRate = isWeekend && venue.weekendPricePerHour ? venue.weekendPricePerHour : venue.pricePerHour;
+      const baseAmount = roundCurrency(hourlyRate * hours);
+      const commissionRate = venue.commissionRate || 0.05;
+      const platformCommission = Math.round(baseAmount * commissionRate);
+      const totalAmount = roundCurrency(baseAmount + platformCommission);
+      const turfEarnings = baseAmount;
+      const venueOwnerUpiId = venue.ownerUpiId || '';
+
+      const bookingRef = `BMG-${crypto.randomInt(100000, 999999)}`;
+      const isOnlineHold = paymentMethod === 'upi' || paymentMethod === 'razorpay';
+      const holdExpiresAt = isOnlineHold
+        ? new Date(Date.now() + HOLD_MINUTES * 60 * 1000).toISOString()
+        : undefined;
+
+      const candidate: Booking = {
+        id: `bkg_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+        bookingRef,
+        userId: req.userId || `guest_${crypto.randomUUID()}`,
+        userEmail: req.userEmail || 'guest@bookmygame.local',
+        venueId: venue.id,
+        venueName: venue.name,
+        venueArea: venue.area,
+        sportSlug: cleanSportSlug,
+        sportName: cleanSportSlug.charAt(0).toUpperCase() + cleanSportSlug.slice(1),
+        date,
+        startHour,
+        endHour,
+        hours,
+        playerName: cleanName,
+        playerPhone: normalizedPhone,
+        playersCount,
+        baseAmount,
+        platformCommission,
+        amount: totalAmount,
+        turfEarnings,
+        status: isOnlineHold ? 'pending_payment' : 'confirmed',
+        paymentStatus: 'unpaid',
+        paymentMethod,
+        holdExpiresAt,
+        refundStatus: 'none',
+        venueOwnerUpiId,
+        commissionSettled: false,
+        notes: notes ? String(notes).slice(0, 300) : undefined,
+        createdAt: new Date().toISOString()
+      };
+
+      const waAlert = generateOwnerWhatsAppAlert(candidate, venue);
+      candidate.ownerWhatsAppAlertUrl = waAlert.url;
+      return candidate;
+    });
+
+    if (!atomicResult.ok) {
+      res.status(atomicResult.status).json({
+        success: false,
+        error: atomicResult.error
+      });
+      return;
+    }
 
     res.status(201).json({
       success: true,
-      message: 'Booking confirmed successfully!',
-      data: saved
+      message:
+        atomicResult.booking.status === 'pending_payment'
+          ? `Slot held for ${HOLD_MINUTES} minutes. Complete payment to confirm your pass.`
+          : 'Booking confirmed successfully!',
+      data: atomicResult.booking
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message || 'Error creating booking' });
@@ -139,12 +182,20 @@ export const createBooking = (req: AuthenticatedRequest, res: Response): void =>
 };
 
 export const getMyBookings = (req: AuthenticatedRequest, res: Response): void => {
-  const userId = req.userId || 'usr_player_1';
-  const bookings = store.getUserBookings(userId);
+  if (!req.userId) {
+    res.status(401).json({ success: false, error: 'Authentication required to view bookings.' });
+    return;
+  }
+  const bookings = store.getUserBookings(req.userId);
   res.json({ success: true, count: bookings.length, data: bookings });
 };
 
 export const cancelBooking = (req: AuthenticatedRequest, res: Response): void => {
+  if (!req.userId) {
+    res.status(401).json({ success: false, error: 'Authentication required.' });
+    return;
+  }
+
   const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const booking = store.getBookingById(id);
 
@@ -153,24 +204,31 @@ export const cancelBooking = (req: AuthenticatedRequest, res: Response): void =>
     return;
   }
 
-  // Check ownership if user is authenticated
-  if (req.userId && booking.userId !== req.userId && req.userId !== 'usr_owner_1') {
-    res.status(403).json({ success: false, error: 'Unauthorized to cancel this booking' });
+  const venue = store.getVenueById(booking.venueId);
+  const isPlayerOwner = booking.userId === req.userId;
+  const isFacilityOwner = Boolean(venue && venue.ownerId === req.userId);
+  const isAdmin = Boolean(req.userIsAdmin || req.userRole === 'admin');
+
+  if (!isPlayerOwner && !isFacilityOwner && !isAdmin) {
+    res.status(403).json({ success: false, error: 'Unauthorized to cancel this booking.' });
     return;
   }
 
-  if (booking.status === 'cancelled') {
-    res.status(400).json({ success: false, error: 'This booking is already cancelled.' });
+  if (booking.status === 'cancelled' || booking.status === 'expired') {
+    res.status(400).json({ success: false, error: 'This booking is already cancelled or expired.' });
     return;
   }
 
-  // 2-hour prior cancellation policy
-  const bookingDateStr = `${booking.date}T${booking.startHour.toString().padStart(2, '0')}:00:00`;
-  const bookingTime = new Date(bookingDateStr).getTime();
-  const now = Date.now();
-  const diffHours = (bookingTime - now) / (1000 * 60 * 60);
+  if (booking.status === 'completed' && !isAdmin) {
+    res.status(400).json({ success: false, error: 'Completed bookings cannot be cancelled.' });
+    return;
+  }
 
-  if (diffHours < 2 && req.userId !== 'usr_owner_1' && req.userId !== 'admin') {
+  // Enforce 2-hour prior cancellation cutoff for players (owners/admins can override)
+  const slotEpochMs = istSlotToEpochMs(booking.date, booking.startHour);
+  const diffHours = (slotEpochMs - Date.now()) / (1000 * 60 * 60);
+
+  if (diffHours < 2 && !isFacilityOwner && !isAdmin) {
     res.status(400).json({
       success: false,
       error: 'Free cancellation is only allowed up to 2 hours before the booked slot time. Please contact the venue operator directly.'
@@ -178,10 +236,13 @@ export const cancelBooking = (req: AuthenticatedRequest, res: Response): void =>
     return;
   }
 
-  const updated = store.updateBookingStatus(id, 'cancelled');
+  const updated = store.updateBookingStatus(id, 'cancelled', undefined, req.userId);
   res.json({
     success: true,
-    message: 'Booking cancelled successfully',
+    message:
+      updated?.paymentStatus === 'refunded'
+        ? 'Booking cancelled and refund/commission reversal initiated.'
+        : 'Booking cancelled successfully.',
     data: updated
   });
 };

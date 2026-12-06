@@ -28,14 +28,17 @@ interface SlotBookingModalProps {
   onBookingSuccess: (booking: Booking) => void;
 }
 
+const getIstDateStr = (offsetDays: number = 0): string => {
+  const istMs = Date.now() + 5.5 * 60 * 60 * 1000 + offsetDays * 86400 * 1000;
+  return new Date(istMs).toISOString().split('T')[0];
+};
+
 export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
   venue,
   onClose,
   onBookingSuccess,
 }) => {
-  const [selectedDate, setSelectedDate] = useState<string>(() => {
-    return new Date().toISOString().split('T')[0];
-  });
+  const [selectedDate, setSelectedDate] = useState<string>(() => getIstDateStr(0));
   const [selectedSport, setSelectedSport] = useState<string>('');
   const [duration, setDuration] = useState<number>(1);
   const [selectedStartHour, setSelectedStartHour] = useState<number | null>(null);
@@ -54,22 +57,35 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
   const [currentStage, setCurrentStage] = useState<'booking' | 'upi_payment' | 'confirmed'>('booking');
   const [pendingBooking, setPendingBooking] = useState<Booking | null>(null);
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
-  const [razorpayKey, setRazorpayKey] = useState<string>('');
+  const [utrInput, setUtrInput] = useState<string>('');
+  const [razorpayConfigured, setRazorpayConfigured] = useState<boolean>(false);
 
+  // Reset modal flow whenever a new venue opens
   useEffect(() => {
     if (venue) {
+      setCurrentStage('booking');
+      setPendingBooking(null);
+      setConfirmedBooking(null);
+      setUtrInput('');
+      setError(null);
+      setSelectedStartHour(null);
       setSelectedSport(venue.sports[0] || 'badminton');
       const user = api.getStoredUser();
       if (user) {
         setPlayerName(user.name);
         if (user.phone) setPlayerPhone(user.phone);
       }
-      fetchSlots(venue.id, selectedDate);
       api.getPaymentConfig().then((cfg) => {
-        if (cfg?.razorpayKeyId) setRazorpayKey(cfg.razorpayKeyId);
+        setRazorpayConfigured(Boolean(cfg?.razorpayConfigured));
       });
     }
-  }, [venue, selectedDate]);
+  }, [venue?.id]);
+
+  useEffect(() => {
+    if (venue) {
+      fetchSlots(venue.id, selectedDate);
+    }
+  }, [venue?.id, selectedDate]);
 
   if (!venue) return null;
 
@@ -130,12 +146,14 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
         playerName: playerName.trim(),
         playerPhone: playerPhone.trim(),
         playersCount,
+        paymentMethod: paymentChoice,
       });
 
       triggerHaptic();
 
       if (paymentChoice === 'upi') {
         setPendingBooking(booking);
+        setUtrInput('');
         setCurrentStage('upi_payment');
       } else {
         setConfirmedBooking(booking);
@@ -149,18 +167,85 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
     }
   };
 
-  // Called when user completes UPI transfer or clicks verify
-  const handleCompleteUpiPayment = async () => {
+  // Genuine Razorpay Checkout flow (active when backend RAZORPAY_KEY_ID & SECRET are configured)
+  const handlePayViaRazorpay = async () => {
     if (!pendingBooking) return;
     try {
       setSubmitting(true);
-      const updated = await api.verifyPayment(pendingBooking.id, `UPI_REF_${Date.now()}`, 'upi');
-      triggerHaptic();
-      setConfirmedBooking(updated);
-      setCurrentStage('confirmed');
-      onBookingSuccess(updated);
+      setError(null);
+      const orderRes = await api.createPaymentOrder(pendingBooking.id);
+      if (orderRes?.mode !== 'razorpay' || !orderRes?.data?.orderId) {
+        setError('Razorpay gateway is not active. Please use Direct UPI QR + UTR below.');
+        return;
+      }
+
+      const ensureScript = () =>
+        new Promise<boolean>((resolve) => {
+          if ((window as any).Razorpay) return resolve(true);
+          const s = document.createElement('script');
+          s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+          s.onload = () => resolve(true);
+          s.onerror = () => resolve(false);
+          document.body.appendChild(s);
+        });
+
+      const loaded = await ensureScript();
+      if (!loaded || !(window as any).Razorpay) {
+        setError('Could not load Razorpay Checkout script. Please check internet connection or use Direct UPI UTR.');
+        return;
+      }
+
+      const rzp = new (window as any).Razorpay({
+        key: orderRes.data.razorpayKeyId,
+        amount: orderRes.data.amountPaise,
+        currency: orderRes.data.currency || 'INR',
+        name: 'Book My Game — Kurnool',
+        description: `${venue.name} (${pendingBooking.bookingRef})`,
+        order_id: orderRes.data.orderId,
+        handler: async (response: any) => {
+          try {
+            const verified = await api.verifyPayment(pendingBooking.id, {
+              razorpay_order_id: response.razorpay_order_id,
+              razorpay_payment_id: response.razorpay_payment_id,
+              razorpay_signature: response.razorpay_signature,
+            });
+            triggerHaptic();
+            setConfirmedBooking(verified);
+            setCurrentStage('confirmed');
+            onBookingSuccess(verified);
+          } catch (verifyErr: any) {
+            setError(verifyErr.message || 'Razorpay signature verification failed.');
+          }
+        },
+        theme: { color: '#10b981' },
+      });
+      rzp.open();
     } catch (err: any) {
-      setError(err.message || 'Payment verification failed');
+      setError(err.message || 'Razorpay initialization failed');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Called when user submits real 12-digit UPI UTR reference for owner confirmation
+  const handleCompleteUpiPayment = async () => {
+    if (!pendingBooking) return;
+    const cleanUtr = utrInput.trim().toUpperCase();
+    if (!/^[A-Z0-9]{8,30}$/.test(cleanUtr)) {
+      setError('Please enter your genuine UPI UTR / Transaction Reference ID (8–30 alphanumeric characters) from your UPI app.');
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      setError(null);
+      const res = await api.submitDirectUpiUtr(pendingBooking.id, cleanUtr);
+      triggerHaptic();
+      setConfirmedBooking(res.data);
+      setCurrentStage('confirmed');
+      onBookingSuccess(res.data);
+    } catch (err: any) {
+      setError(err.message || 'Could not submit UPI transaction reference');
     } finally {
       setSubmitting(false);
     }
@@ -188,13 +273,12 @@ _Show this message to the venue operator upon arrival._`;
     window.open(url, '_blank');
   };
 
-  const todayStr = new Date().toISOString().split('T')[0];
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowStr = tomorrow.toISOString().split('T')[0];
+  const todayStr = getIstDateStr(0);
+  const tomorrowStr = getIstDateStr(1);
 
-  const checkDate = new Date(selectedDate);
-  const isWeekend = checkDate.getDay() === 0 || checkDate.getDay() === 6;
+  const checkDate = new Date(`${selectedDate}T12:00:00Z`);
+  const dayOfWeek = checkDate.getUTCDay();
+  const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
   const currentHourlyRate = (isWeekend && venue.weekendPricePerHour) ? venue.weekendPricePerHour : venue.pricePerHour;
   const baseSlotAmount = currentHourlyRate * duration; // Turf Owner's full base price (e.g. ₹1,000)
   const platformFee = Math.round(baseSlotAmount * (venue.commissionRate || 0.05)); // 5% Platform Fee added on top (e.g. ₹50)
@@ -294,18 +378,23 @@ _Show this message to the venue operator upon arrival._`;
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5 no-scrollbar">
           
-          {/* STAGE 2: REAL UPI PAYMENT QR CODE TO TURF OWNER */}
+          {/* STAGE 2: DIRECT UPI PAYMENT QR & HONEST UTR VERIFICATION */}
           {currentStage === 'upi_payment' && pendingBooking && (
             <div className="py-4 text-center space-y-4">
-              <span className="text-[10px] font-extrabold tracking-wider uppercase px-3 py-1 rounded-full bg-sport-500/10 text-sport-400 border border-sport-500/30">
-                Direct Payment to Turf Owner
+              <span className="text-[10px] font-extrabold tracking-wider uppercase px-3 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                10-Min Slot Hold • Direct UPI to Owner
               </span>
               <h3 className="text-xl font-black text-white">
                 Pay ₹{totalAmount} to {venue.name}
               </h3>
               <p className="text-xs text-slate-300 max-w-xs mx-auto leading-relaxed">
-                Scan with PhonePe, Google Pay, or Paytm. 100% of your court fee transfers directly to the turf owner's bank account.
+                Scan with PhonePe, Google Pay, or Paytm, then enter your real UPI UTR / Transaction ID below so the turf owner can confirm your payment.
               </p>
+              {error && (
+                <div className="p-2.5 rounded-xl bg-rose-950/60 border border-rose-800 text-rose-300 text-xs max-w-xs mx-auto">
+                  {error}
+                </div>
+              )}
               <div className="flex items-center justify-center space-x-2 text-xs text-slate-400 bg-[#16201b] py-2 px-3 rounded-xl max-w-xs mx-auto border border-[#1e2923]">
                 <span>Court: <strong className="text-white">₹{baseSlotAmount}</strong></span>
                 <span>•</span>
@@ -327,8 +416,20 @@ _Show this message to the venue operator upon arrival._`;
                 </span>
               </div>
 
-              {/* Direct UPI Intent Link for Mobile */}
-              <div className="pt-2 max-w-xs mx-auto space-y-2">
+              {/* Direct UPI Intent Link & Real UTR Input */}
+              <div className="pt-2 max-w-xs mx-auto space-y-3">
+                {razorpayConfigured && (
+                  <button
+                    type="button"
+                    onClick={handlePayViaRazorpay}
+                    disabled={submitting}
+                    className="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs shadow-glow flex items-center justify-center space-x-2 transition active:scale-95"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>Pay Securely via Razorpay</span>
+                  </button>
+                )}
+
                 <a
                   href={upiPayPayload}
                   className="w-full py-3 rounded-2xl bg-sport-500 hover:bg-sport-400 text-black font-black text-xs shadow-glow flex items-center justify-center space-x-2 transition active:scale-95"
@@ -337,14 +438,27 @@ _Show this message to the venue operator upon arrival._`;
                   <span>Open UPI App on Phone</span>
                 </a>
 
+                <div className="text-left space-y-1.5">
+                  <label className="text-[10px] font-bold uppercase text-slate-400 block">
+                    Enter 12-Digit UPI UTR / Transaction ID *
+                  </label>
+                  <input
+                    type="text"
+                    value={utrInput}
+                    onChange={(e) => setUtrInput(e.target.value)}
+                    placeholder="e.g. 431987654321"
+                    className="w-full px-3 py-2 rounded-xl bg-[#0a0f0d] border border-[#1e2923] text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-sport-500"
+                  />
+                </div>
+
                 <button
                   type="button"
                   onClick={handleCompleteUpiPayment}
-                  disabled={submitting}
-                  className="w-full py-2.5 rounded-2xl bg-[#16201b] hover:bg-[#1f2c25] text-sport-400 border border-sport-500/40 font-bold text-xs flex items-center justify-center space-x-1.5 transition active:scale-95"
+                  disabled={submitting || !utrInput.trim()}
+                  className="w-full py-2.5 rounded-2xl bg-[#16201b] hover:bg-[#1f2c25] text-sport-400 border border-sport-500/40 font-bold text-xs flex items-center justify-center space-x-1.5 transition active:scale-95 disabled:opacity-40"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>{submitting ? 'Verifying...' : 'I Have Paid (Get Match Pass)'}</span>
+                  <span>{submitting ? 'Submitting UTR...' : 'Submit UTR & Get Match Pass'}</span>
                 </button>
               </div>
             </div>
@@ -358,7 +472,11 @@ _Show this message to the venue operator upon arrival._`;
               </div>
               <div>
                 <span className="text-[10px] font-extrabold tracking-wider uppercase px-3 py-1 rounded-full bg-sport-500/10 text-sport-400 border border-sport-500/30">
-                  {confirmedBooking.paymentStatus === 'paid' ? 'Paid & Confirmed' : 'Slot Confirmed (Pay at Venue)'}
+                  {confirmedBooking.paymentStatus === 'paid'
+                    ? 'Paid & Confirmed'
+                    : confirmedBooking.paymentStatus === 'pending_verification'
+                    ? 'Slot Confirmed (Owner Checking UTR)'
+                    : 'Slot Confirmed (Pay at Venue)'}
                 </span>
                 <h3 className="text-2xl font-black text-white mt-2">
                   Pass Ref: {confirmedBooking.bookingRef}
@@ -409,7 +527,12 @@ _Show this message to the venue operator upon arrival._`;
                   <div className="flex justify-between">
                     <span className="text-slate-400">Total Price</span>
                     <span className="text-white font-black">
-                      ₹{confirmedBooking.amount} {confirmedBooking.paymentStatus === 'paid' ? '● PAID ONLINE' : '(Pay at Venue)'}
+                      ₹{confirmedBooking.amount}{' '}
+                      {confirmedBooking.paymentStatus === 'paid'
+                        ? '● PAID ONLINE'
+                        : confirmedBooking.paymentStatus === 'pending_verification'
+                        ? '(UTR Submitted)'
+                        : '(Pay at Venue)'}
                     </span>
                   </div>
                   <div className="flex justify-between">
