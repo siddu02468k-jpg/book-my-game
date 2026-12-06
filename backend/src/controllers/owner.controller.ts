@@ -134,7 +134,7 @@ export const addOwnerVenue = (req: AuthenticatedRequest, res: Response): void =>
     ownerUpiId: cleanUpi,
     bankAccountNumber: bankAccountNumber?.trim() || '',
     bankIfsc: bankIfsc?.trim() || '',
-    commissionRate: 0.09,
+    commissionRate: 0.05,
     unpaidCommission: 0,
     commissionThreshold: 300, // Safe starter tier: locks at ₹300 until trust is established
     isCommissionBlocked: false,

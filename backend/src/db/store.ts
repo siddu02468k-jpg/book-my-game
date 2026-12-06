@@ -73,7 +73,9 @@ class Store {
 
         // Hard purge of any legacy dummy venues (ven_1 through ven_5)
         const dummyIds = ['ven_1', 'ven_2', 'ven_3', 'ven_4', 'ven_5'];
-        this.data.venues = this.data.venues.filter(v => !dummyIds.includes(v.id));
+        this.data.venues = this.data.venues
+          .filter(v => !dummyIds.includes(v.id))
+          .map(v => (!v.commissionRate || v.commissionRate === 0.09 ? { ...v, commissionRate: 0.05 } : v));
         this.data.bookings = this.data.bookings.filter(b => !dummyIds.includes(b.venueId));
         this.data.reviews = this.data.reviews.filter(r => !dummyIds.includes(r.venueId));
 
@@ -429,10 +431,10 @@ class Store {
     if (paymentStatus) {
       if (paymentStatus === 'paid' && booking.paymentStatus !== 'paid') {
         booking.paymentStatus = 'paid';
-        // Method 1: Accrue 9% platform commission for this venue
+        // Method 1: Accrue 5% platform commission for this venue
         const venue = this.getVenueById(booking.venueId);
         if (venue) {
-          const commission = booking.platformCommission || Math.round(booking.amount * (venue.commissionRate || 0.09));
+          const commission = booking.platformCommission || Math.round((booking.baseAmount || booking.amount) * (venue.commissionRate || 0.05));
           venue.unpaidCommission = (venue.unpaidCommission || 0) + commission;
           const threshold = venue.commissionThreshold || 1000;
           if (venue.unpaidCommission >= threshold) {

@@ -82,10 +82,10 @@ export const createBooking = (req: AuthenticatedRequest, res: Response): void =>
     const hourlyRate = (isWeekend && venue.weekendPricePerHour) ? venue.weekendPricePerHour : venue.pricePerHour;
     const baseAmount = hourlyRate * hours; // Turf owner's full price (e.g. ₹1,000)
 
-    // Method 1: Add 9% Platform Fee on top (Customer pays ₹1,090; Turf Owner keeps ₹1,000, Platform gets ₹90)
-    const commissionRate = venue.commissionRate || 0.09;
-    const platformCommission = Math.round(baseAmount * commissionRate); // e.g. ₹90
-    const totalAmount = baseAmount + platformCommission; // e.g. ₹1,090
+    // Method 1: Add 5% Platform Fee on top (Customer pays ₹1,050; Turf Owner keeps ₹1,000, Platform gets ₹50)
+    const commissionRate = venue.commissionRate || 0.05;
+    const platformCommission = Math.round(baseAmount * commissionRate); // e.g. ₹50
+    const totalAmount = baseAmount + platformCommission; // e.g. ₹1,050
     const turfEarnings = baseAmount; // Turf owner receives 100% of their base fee (₹1,000)
     const venueOwnerUpiId = venue.ownerUpiId || 'bookmygame@upi';
 

@@ -81,8 +81,8 @@ export interface Venue {
   ownerUpiId?: string;
   bankAccountNumber?: string;
   bankIfsc?: string;
-  commissionRate?: number; // default 0.09 (9%)
-  unpaidCommission?: number; // accumulated unpaid 9% commission
+  commissionRate?: number; // default 0.05 (5%)
+  unpaidCommission?: number; // accumulated unpaid 5% commission
   commissionThreshold?: number; // credit limit before auto-lock (e.g. 1000)
   isCommissionBlocked?: boolean; // true if venue auto-paused due to unpaid commission
 }
@@ -113,8 +113,8 @@ export interface Booking {
   playerPhone: string;
   playersCount: number;
   baseAmount?: number; // Turf owner's base rate (e.g. ₹1,000)
-  platformCommission?: number; // 9% platform fee added on top (e.g. ₹90)
-  amount: number; // Total customer pays (e.g. ₹1,090)
+  platformCommission?: number; // 5% platform fee added on top (e.g. ₹50)
+  amount: number; // Total customer pays (e.g. ₹1,050)
   turfEarnings?: number; // Turf owner receives full base rate (e.g. ₹1,000)
   status: 'confirmed' | 'completed' | 'cancelled';
   paymentStatus: 'unpaid' | 'paid';

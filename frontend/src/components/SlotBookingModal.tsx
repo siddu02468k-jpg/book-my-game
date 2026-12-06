@@ -197,8 +197,8 @@ _Show this message to the venue operator upon arrival._`;
   const isWeekend = checkDate.getDay() === 0 || checkDate.getDay() === 6;
   const currentHourlyRate = (isWeekend && venue.weekendPricePerHour) ? venue.weekendPricePerHour : venue.pricePerHour;
   const baseSlotAmount = currentHourlyRate * duration; // Turf Owner's full base price (e.g. ₹1,000)
-  const platformFee = Math.round(baseSlotAmount * (venue.commissionRate || 0.09)); // 9% Platform Fee added on top (e.g. ₹90)
-  const totalAmount = baseSlotAmount + platformFee; // Total customer pays (e.g. ₹1,090)
+  const platformFee = Math.round(baseSlotAmount * (venue.commissionRate || 0.05)); // 5% Platform Fee added on top (e.g. ₹50)
+  const totalAmount = baseSlotAmount + platformFee; // Total customer pays (e.g. ₹1,050)
 
   // NPCI standard UPI Payment Payload directly to Venue Owner
   const upiId = venue.ownerUpiId || 'bookmygame@upi';
@@ -309,7 +309,7 @@ _Show this message to the venue operator upon arrival._`;
               <div className="flex items-center justify-center space-x-2 text-xs text-slate-400 bg-[#16201b] py-2 px-3 rounded-xl max-w-xs mx-auto border border-[#1e2923]">
                 <span>Court: <strong className="text-white">₹{baseSlotAmount}</strong></span>
                 <span>•</span>
-                <span>Fee (9%): <strong className="text-sport-400">₹{platformFee}</strong></span>
+                <span>Fee (5%): <strong className="text-sport-400">₹{platformFee}</strong></span>
               </div>
 
               {/* Real UPI QR Box */}
@@ -735,7 +735,7 @@ _Show this message to the venue operator upon arrival._`;
                     <span className="text-white font-medium">₹{baseSlotAmount}</span>
                   </div>
                   <div className="flex justify-between items-center">
-                    <span className="text-slate-400">Platform Convenience Fee (9%)</span>
+                    <span className="text-slate-400">Platform Convenience Fee (5%)</span>
                     <span className="text-sport-400 font-medium">+₹{platformFee}</span>
                   </div>
                 </div>

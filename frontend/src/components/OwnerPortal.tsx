@@ -507,7 +507,7 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
 
   const totalTurfEarnings = bookings
     .filter(b => b.status !== 'cancelled')
-    .reduce((sum, b) => sum + (b.turfEarnings || b.baseAmount || Math.round(b.amount / 1.09)), 0);
+    .reduce((sum, b) => sum + (b.turfEarnings || b.baseAmount || Math.round(b.amount / 1.05)), 0);
 
   const totalCommissionAccrued = venues.reduce((acc, v) => acc + (v.unpaidCommission || 0), 0);
 
@@ -673,7 +673,7 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                 </div>
                 <div>
                   <h4 className="text-sm font-bold text-white flex items-center space-x-2">
-                    <span>Platform 9% Commission Accrued: ₹{totalCommissionAccrued}</span>
+                    <span>Platform 5% Commission Accrued: ₹{totalCommissionAccrued}</span>
                     {venues.some(v => v.isCommissionBlocked) && (
                       <span className="text-[9px] bg-rose-900 text-rose-200 px-2 py-0.5 rounded font-extrabold uppercase">
                         SLOTS AUTO-PAUSED (THRESHOLD EXCEEDED)
@@ -681,7 +681,7 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                     )}
                   </h4>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Customers pay ₹1,090 directly to your UPI. You keep your full ₹1,000 court fee. Please forward the ₹90 platform fee to Book My Game before your security threshold (₹{venues[0]?.commissionThreshold || 300}) to keep slots live!
+                    Customers pay ₹1,050 directly to your UPI. You keep your full ₹1,000 court fee. Please forward the ₹50 platform fee to Book My Game before your security threshold (₹{venues[0]?.commissionThreshold || 300}) to keep slots live!
                   </p>
                 </div>
               </div>
@@ -692,7 +692,7 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                 }}
                 className="px-4 py-2 rounded-xl bg-sport-500 hover:bg-sport-400 text-black font-extrabold text-xs shadow-glow transition self-start sm:self-center whitespace-nowrap active:scale-95"
               >
-                Settle 9% Commission
+                Settle 5% Commission
               </button>
             </div>
           )}
@@ -1169,14 +1169,14 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                       <th className="py-2.5">Player Info</th>
                       <th className="py-2.5">Customer Paid</th>
                       <th className="py-2.5">Turf Fee (100%)</th>
-                      <th className="py-2.5">Platform Fee (9%)</th>
+                      <th className="py-2.5">Platform Fee (5%)</th>
                       <th className="py-2.5">Status</th>
                       <th className="py-2.5 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#1e2923]">
                     {bookings.map((b) => {
-                      const turfCut = b.turfEarnings || b.baseAmount || Math.round(b.amount / 1.09);
+                      const turfCut = b.turfEarnings || b.baseAmount || Math.round(b.amount / 1.05);
                       const platformCut = b.platformCommission || (b.amount - turfCut);
 
                       return (
@@ -1700,7 +1700,7 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                     <span>Transparent Pricing & Auto-Lock Protection:</span>
                   </div>
                   <p className="text-slate-400 leading-relaxed">
-                    Customer pays Court Fee + 9% platform fee. You keep 100% of your court fee. The platform fee accumulates until reaching the ₹1,000 threshold, at which point you settle with Book My Game to keep your slots live.
+                    Customer pays Court Fee + 5% platform fee. You keep 100% of your court fee. The platform fee accumulates until reaching the ₹1,000 threshold, at which point you settle with Book My Game to keep your slots live.
                   </p>
                 </div>
               </div>
@@ -1743,7 +1743,7 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
             <div className="flex items-center justify-between pb-3 border-b border-[#1e2923]">
               <div className="flex items-center space-x-2">
                 <Wallet className="w-5 h-5 text-sport-400" />
-                <h3 className="text-base font-black text-white uppercase">Settle 9% Commission</h3>
+                <h3 className="text-base font-black text-white uppercase">Settle 5% Commission</h3>
               </div>
               <button 
                 onClick={() => setSettleVenue(null)} 
@@ -1758,7 +1758,7 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                 Book My Game Partner Settlement
               </span>
               <p className="text-xs text-slate-300">
-                Scan with PhonePe, GPay, or Paytm to pay <strong>₹{settleAmount}</strong> (9% platform fee for {settleVenue.name}).
+                Scan with PhonePe, GPay, or Paytm to pay <strong>₹{settleAmount}</strong> (5% platform fee for {settleVenue.name}).
               </p>
 
               {(settleVenue.unpaidCommission || 0) <= 0 && (
