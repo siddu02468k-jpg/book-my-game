@@ -85,7 +85,7 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
           <Calendar className="w-10 h-10 text-slate-600 mx-auto mb-3" />
           <h3 className="text-base font-bold text-white">No active bookings yet</h3>
           <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
-            Ready to play? Pick a badminton court, cricket net or turf across Kurnool and reserve your slot instantly.
+            Ready to play? Pick a badminton court, cricket turf, pickleball turf or ground across Kurnool and reserve your slot instantly.
           </p>
           <button
             onClick={() => {

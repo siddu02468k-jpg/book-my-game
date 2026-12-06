@@ -14,6 +14,7 @@ interface LandingViewProps {
   searchQuery: string;
   onSearchChange: (q: string) => void;
   onExecuteSearch: () => void;
+  isOwner?: boolean;
 }
 
 export const LandingView: React.FC<LandingViewProps> = ({
@@ -26,6 +27,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
   searchQuery,
   onSearchChange,
   onExecuteSearch,
+  isOwner = false,
 }) => {
   const quickAreas = ['Budhawarpet', 'Joharapuram', 'Fort Area', 'River View', 'Nandyal Checkpost'];
 
@@ -54,7 +56,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
           </h1>
 
           <p className="mt-4 text-xs sm:text-sm text-slate-300 max-w-lg leading-relaxed">
-            Reserve cricket nets, football turfs, badminton courts, and sports grounds in Kurnool in seconds. <strong className="text-white font-bold">Zero advance payment</strong> — pay directly at the venue!
+            Reserve cricket turfs, pickleball turfs, football turfs, badminton courts, and sports grounds in Kurnool in seconds — book live slots with instant online pass!
           </p>
 
           {/* Quick Search Bar */}
@@ -106,7 +108,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
           <div className="mt-6 pt-5 border-t border-[#1e2923]/60 grid grid-cols-3 gap-2 text-[11px] text-slate-300">
             <div className="flex items-center space-x-1.5">
               <Banknote className="w-4 h-4 text-sport-400 flex-shrink-0" />
-              <span>Zero Advance Pay</span>
+              <span>Flexible UPI &amp; Venue Pay</span>
             </div>
             <div className="flex items-center space-x-1.5">
               <ShieldCheck className="w-4 h-4 text-emerald-400 flex-shrink-0" />
@@ -129,7 +131,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
               <span>Pick Your Sport</span>
               <Sparkles className="w-4 h-4 text-sport-400" />
             </h3>
-            <p className="text-xs text-slate-400">Dedicated courts, nets & turf arenas in Kurnool</p>
+            <p className="text-xs text-slate-400">Dedicated courts, pickleball &amp; cricket turf arenas in Kurnool</p>
           </div>
           <button
             onClick={() => {
@@ -143,8 +145,8 @@ export const LandingView: React.FC<LandingViewProps> = ({
           </button>
         </div>
 
-        {/* Scrollable Rail on Mobile, 6-col on Tablet/Desktop */}
-        <div className="flex md:grid md:grid-cols-6 gap-3 overflow-x-auto pb-2 no-scrollbar smooth-scroll">
+        {/* Scrollable Rail on Mobile, Balanced Grid on Tablet/Desktop */}
+        <div className="flex md:grid md:grid-cols-4 lg:grid-cols-7 gap-3 overflow-x-auto pb-2 no-scrollbar smooth-scroll">
           {sports.map((sport) => (
             <button
               key={sport.slug}
@@ -190,28 +192,53 @@ export const LandingView: React.FC<LandingViewProps> = ({
         </div>
 
         {trendingVenues.length === 0 ? (
-          <div className="bg-gradient-to-b from-[#121c16] to-[#0b120e] border border-dashed border-sport-500/40 rounded-3xl p-8 sm:p-12 text-center space-y-4 shadow-xl">
-            <div className="w-16 h-16 rounded-3xl bg-sport-500/10 border border-sport-500/30 text-sport-400 flex items-center justify-center mx-auto shadow-glow-sm">
-              <Trophy className="w-8 h-8" />
+          isOwner ? (
+            <div className="bg-gradient-to-b from-[#121c16] to-[#0b120e] border border-dashed border-sport-500/40 rounded-3xl p-8 sm:p-12 text-center space-y-4 shadow-xl">
+              <div className="w-16 h-16 rounded-3xl bg-sport-500/10 border border-sport-500/30 text-sport-400 flex items-center justify-center mx-auto shadow-glow-sm">
+                <Trophy className="w-8 h-8" />
+              </div>
+              <div>
+                <h4 className="text-lg font-black text-white uppercase">Be the First Turf Listed in Kurnool!</h4>
+                <p className="text-xs text-slate-300 mt-1 max-w-md mx-auto leading-relaxed">
+                  Are you a genuine cricket turf, pickleball turf, badminton court, or sports club owner in Kurnool? Register your ground with photos, verification &amp; your receiving UPI ID to start accepting online player bookings directly!
+                </p>
+              </div>
+              <div>
+                <button
+                  onClick={() => {
+                    triggerHaptic('heavy');
+                    onOpenOwner();
+                  }}
+                  className="px-6 py-3 rounded-2xl bg-sport-500 hover:bg-sport-400 text-black font-black text-xs shadow-glow transition active:scale-95 hover:shadow-glow-neon"
+                >
+                  + Register &amp; Verify Your Turf Now
+                </button>
+              </div>
             </div>
-            <div>
-              <h4 className="text-lg font-black text-white uppercase">Be the First Turf Listed in Kurnool!</h4>
-              <p className="text-xs text-slate-300 mt-1 max-w-md mx-auto leading-relaxed">
-                Are you a genuine cricket turf, badminton court, or sports club owner in Kurnool? Register your ground with photos, verification & your receiving UPI ID to start accepting online player bookings directly!
-              </p>
+          ) : (
+            <div className="bg-gradient-to-b from-[#121c16] to-[#0b120e] border border-[#1e2923] rounded-3xl p-8 sm:p-12 text-center space-y-4 shadow-xl">
+              <div className="w-16 h-16 rounded-3xl bg-sport-500/10 border border-sport-500/30 text-sport-400 flex items-center justify-center mx-auto shadow-glow-sm">
+                <Trophy className="w-8 h-8" />
+              </div>
+              <div>
+                <h4 className="text-lg font-black text-white uppercase">No Verified Grounds Listed Yet</h4>
+                <p className="text-xs text-slate-300 mt-1 max-w-md mx-auto leading-relaxed">
+                  Verified cricket turfs, pickleball turfs, football grounds, and badminton courts across Kurnool will appear here as soon as owners complete ground verification.
+                </p>
+              </div>
+              <div>
+                <button
+                  onClick={() => {
+                    triggerHaptic('medium');
+                    onExploreAll();
+                  }}
+                  className="px-6 py-3 rounded-2xl bg-sport-500 hover:bg-sport-400 text-black font-black text-xs shadow-glow transition active:scale-95 hover:shadow-glow-neon"
+                >
+                  Explore Sports &amp; Venues
+                </button>
+              </div>
             </div>
-            <div>
-              <button
-                onClick={() => {
-                  triggerHaptic('heavy');
-                  onOpenOwner();
-                }}
-                className="px-6 py-3 rounded-2xl bg-sport-500 hover:bg-sport-400 text-black font-black text-xs shadow-glow transition active:scale-95 hover:shadow-glow-neon"
-              >
-                + Register & Verify Your Turf Now
-              </button>
-            </div>
-          </div>
+          )
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             {trendingVenues.slice(0, 3).map((venue) => (
@@ -231,7 +258,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
             How Book My Game Works
           </h3>
           <p className="text-xs text-slate-400 mt-1">
-            Zero advance payments. 100% direct-to-ground UPI transfers.
+            Book live slots in seconds. Pay via direct UPI or at the venue.
           </p>
         </div>
 
@@ -268,30 +295,32 @@ export const LandingView: React.FC<LandingViewProps> = ({
         </div>
       </div>
 
-      {/* Turf Owner Callout Banner */}
-      <div className="relative overflow-hidden bg-gradient-to-r from-sport-950/90 via-[#121c17] to-[#0a0f0d] border border-sport-500/40 rounded-3xl p-6 sm:p-10 flex flex-col sm:flex-row items-center justify-between gap-6 shadow-2xl">
-        <div className="space-y-2">
-          <span className="text-[10px] font-black tracking-wider uppercase px-3 py-1 rounded-full bg-sport-500/20 text-sport-300 border border-sport-500/30">
-            For Sports Venue Owners
-          </span>
-          <h3 className="text-xl sm:text-2xl font-black text-white uppercase tracking-tight">
-            Own a turf or badminton hall in Kurnool?
-          </h3>
-          <p className="text-xs text-slate-300 max-w-lg leading-relaxed">
-            List your sports ground for free, accept direct player UPI payments to your account, manage operating slots, and avoid double bookings.
-          </p>
-        </div>
+      {/* Turf Owner Callout Banner (Visible Only to Logged-in Turf Owners) */}
+      {isOwner && (
+        <div className="relative overflow-hidden bg-gradient-to-r from-sport-950/90 via-[#121c17] to-[#0a0f0d] border border-sport-500/40 rounded-3xl p-6 sm:p-10 flex flex-col sm:flex-row items-center justify-between gap-6 shadow-2xl">
+          <div className="space-y-2">
+            <span className="text-[10px] font-black tracking-wider uppercase px-3 py-1 rounded-full bg-sport-500/20 text-sport-300 border border-sport-500/30">
+              For Sports Venue Owners
+            </span>
+            <h3 className="text-xl sm:text-2xl font-black text-white uppercase tracking-tight">
+              Own a turf or badminton hall in Kurnool?
+            </h3>
+            <p className="text-xs text-slate-300 max-w-lg leading-relaxed">
+              List your sports ground for free, accept direct player UPI payments to your account, manage operating slots, and avoid double bookings.
+            </p>
+          </div>
 
-        <button
-          onClick={() => {
-            triggerHaptic('heavy');
-            onOpenOwner();
-          }}
-          className="whitespace-nowrap px-7 py-3.5 rounded-2xl bg-sport-500 hover:bg-sport-400 text-black font-black text-xs shadow-glow transition active:scale-95 hover:shadow-glow-neon flex-shrink-0"
-        >
-          Open Turf Owner Portal
-        </button>
-      </div>
+          <button
+            onClick={() => {
+              triggerHaptic('heavy');
+              onOpenOwner();
+            }}
+            className="whitespace-nowrap px-7 py-3.5 rounded-2xl bg-sport-500 hover:bg-sport-400 text-black font-black text-xs shadow-glow transition active:scale-95 hover:shadow-glow-neon flex-shrink-0"
+          >
+            Open Turf Owner Portal
+          </button>
+        </div>
+      )}
 
     </div>
   );

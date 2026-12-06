@@ -1361,9 +1361,10 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                   <label className="text-slate-300 font-bold block mb-1.5">Sports Offered (Select all that apply) *</label>
                   <div className="flex flex-wrap gap-2">
                     {[
-                      { slug: 'cricket', name: 'Cricket Nets', emoji: '🏏' },
+                      { slug: 'cricket', name: 'Cricket Turfs', emoji: '🏏' },
                       { slug: 'badminton', name: 'Badminton', emoji: '🏸' },
                       { slug: 'football', name: 'Football Turf', emoji: '⚽' },
+                      { slug: 'pickleball', name: 'Pickleball Turfs', emoji: '🏓' },
                       { slug: 'swimming', name: 'Swimming Pool', emoji: '🏊' },
                       { slug: 'tennis', name: 'Tennis Court', emoji: '🎾' },
                       { slug: 'basketball', name: 'Basketball', emoji: '🏀' },

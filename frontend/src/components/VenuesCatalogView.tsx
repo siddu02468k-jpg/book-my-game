@@ -19,6 +19,7 @@ interface VenuesCatalogViewProps {
   onSelectVenue: (venue: Venue) => void;
   loading: boolean;
   onResetFilters: () => void;
+  isOwner?: boolean;
 }
 
 // Haversine formula to compute distance in km
@@ -71,6 +72,7 @@ export const VenuesCatalogView: React.FC<VenuesCatalogViewProps> = ({
   onSelectVenue,
   loading,
   onResetFilters,
+  isOwner = false,
 }) => {
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [locating, setLocating] = useState<boolean>(false);
@@ -335,19 +337,35 @@ export const VenuesCatalogView: React.FC<VenuesCatalogViewProps> = ({
             </p>
             <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto leading-relaxed">
               {venues.length === 0
-                ? 'Only verified turf owners who register with court photos and receiving UPI appear here. Are you a venue owner? Register your turf in the Owner Portal!'
+                ? isOwner
+                  ? 'Only verified turf owners who register with court photos and receiving UPI appear here. Register your turf in the Owner Portal!'
+                  : 'Only verified Kurnool sports grounds appear here once turf owners complete registration. Please check back shortly.'
                 : 'No matching sports venues in Kurnool for your current filters. Try resetting your area or sport selection.'}
             </p>
             {venues.length === 0 ? (
-              <button
-                onClick={() => {
-                  triggerHaptic();
-                  window.location.hash = 'owner';
-                }}
-                className="mt-5 px-6 py-3 rounded-2xl bg-sport-500 hover:bg-sport-400 text-black text-xs font-black shadow-glow transition active:scale-95 inline-flex items-center space-x-2"
-              >
-                <span>+ Register Your Turf Now</span>
-              </button>
+              isOwner ? (
+                <button
+                  onClick={() => {
+                    triggerHaptic();
+                    window.location.hash = 'owner';
+                  }}
+                  className="mt-5 px-6 py-3 rounded-2xl bg-sport-500 hover:bg-sport-400 text-black text-xs font-black shadow-glow transition active:scale-95 inline-flex items-center space-x-2"
+                >
+                  <span>+ Register Your Turf Now</span>
+                </button>
+              ) : (
+                hasActiveFilters && (
+                  <button
+                    onClick={() => {
+                      triggerHaptic();
+                      onResetFilters();
+                    }}
+                    className="mt-5 px-5 py-2.5 rounded-2xl bg-sport-500 hover:bg-sport-400 text-black text-xs font-black shadow-glow-sm transition active:scale-95"
+                  >
+                    Reset Filters
+                  </button>
+                )
+              )
             ) : (
               <button
                 onClick={() => {

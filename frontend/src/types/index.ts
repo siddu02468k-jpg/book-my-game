@@ -5,6 +5,7 @@ export interface User {
   phone?: string;
   phoneVerified?: boolean;
   role: 'player' | 'owner' | 'admin';
+  isAdmin?: boolean;
   avatarUrl?: string;
   authProvider?: 'local' | 'google';
   googleId?: string;
@@ -19,6 +20,7 @@ export interface SavedAccount {
   email: string;
   phone?: string;
   role: 'player' | 'owner' | 'admin';
+  isAdmin?: boolean;
   avatarUrl?: string;
   authProvider: 'local' | 'google';
   emailVerified: boolean;

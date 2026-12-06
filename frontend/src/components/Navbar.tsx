@@ -9,6 +9,7 @@ interface NavbarProps {
   onOpenAuth: () => void;
   onLogout: () => void;
   onOpenOwner: () => void;
+  onOpenAdmin?: () => void;
   onOpenProfile?: () => void;
   onNavigateHome?: () => void;
 }
@@ -18,9 +19,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenAuth,
   onLogout,
   onOpenOwner,
+  onOpenAdmin,
   onOpenProfile,
   onNavigateHome,
 }) => {
+  const isAdmin = Boolean(user?.isAdmin || user?.role === 'admin');
   return (
     <header className="sticky top-0 z-40 bg-[#0a0f0d]/90 backdrop-blur-xl border-b border-[#1e2923] px-4 py-3 safe-padding-top transition-all shadow-md">
       <div className="max-w-6xl mx-auto flex items-center justify-between">
@@ -45,6 +48,20 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="flex items-center space-x-2 sm:space-x-4">
           {user ? (
             <div className="flex items-center space-x-2">
+              {isAdmin && onOpenAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic();
+                    onOpenAdmin();
+                  }}
+                  className="hidden sm:inline-flex items-center space-x-1.5 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 px-3 py-1.5 rounded-xl border border-amber-500/30 text-xs font-black transition active:scale-95"
+                  title="Open Platform Admin Panel"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Admin Panel</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

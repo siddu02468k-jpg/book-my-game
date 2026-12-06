@@ -8,11 +8,12 @@ const DATA_FILE = path.join(__dirname, '..', '..', 'data.json');
 
 export const INITIAL_SPORTS: Sport[] = [
   { id: 'sp_1', name: 'Badminton', slug: 'badminton', icon: 'zap', emoji: '🏸', isActive: true },
-  { id: 'sp_2', name: 'Cricket Nets', slug: 'cricket', icon: 'shield', emoji: '🏏', isActive: true },
+  { id: 'sp_2', name: 'Cricket Turfs', slug: 'cricket', icon: 'shield', emoji: '🏏', isActive: true },
   { id: 'sp_3', name: 'Football Turf', slug: 'football', icon: 'target', emoji: '⚽', isActive: true },
   { id: 'sp_4', name: 'Swimming Pool', slug: 'swimming', icon: 'waves', emoji: '🏊', isActive: true },
   { id: 'sp_5', name: 'Basketball Court', slug: 'basketball', icon: 'activity', emoji: '🏀', isActive: true },
   { id: 'sp_6', name: 'Tennis Court', slug: 'tennis', icon: 'circle-dot', emoji: '🎾', isActive: true },
+  { id: 'sp_7', name: 'Pickleball Turfs', slug: 'pickleball', icon: 'circle-dot', emoji: '🏓', isActive: true },
 ];
 
 interface DatabaseSchema {
@@ -46,6 +47,16 @@ class Store {
         // Ensure sports, venues, bookings, and reviews are present
         if (!this.data.sports || this.data.sports.length === 0) {
           this.data.sports = INITIAL_SPORTS;
+        } else {
+          this.data.sports = this.data.sports.map((sp) =>
+            sp.slug === 'cricket' ? { ...sp, name: 'Cricket Turfs' } : sp
+          );
+          if (!this.data.sports.some((sp) => sp.slug === 'pickleball')) {
+            const pickleball = INITIAL_SPORTS.find((sp) => sp.slug === 'pickleball');
+            if (pickleball) {
+              this.data.sports.push(pickleball);
+            }
+          }
         }
         if (!Array.isArray(this.data.venues)) {
           this.data.venues = [];
@@ -201,12 +212,41 @@ class Store {
     return (this.data.loginLogs || []).filter(l => l.userId === userId);
   }
 
+  public getAllUsers(): User[] {
+    return this.data.users || [];
+  }
+
+  public getAllBookingsForAdmin(): Booking[] {
+    return [...(this.data.bookings || [])].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }
+
+  public getAllLoginLogsForAdmin(limit: number = 100): LoginRecord[] {
+    return (this.data.loginLogs || []).slice(0, limit);
+  }
+
   // Sports
   public getSports(): Sport[] {
     if (!this.data.sports || this.data.sports.length === 0) {
       this.data.sports = INITIAL_SPORTS;
     }
+    return this.data.sports.filter(s => s.isActive !== false);
+  }
+
+  public getAllSportsForAdmin(): Sport[] {
+    if (!this.data.sports || this.data.sports.length === 0) {
+      this.data.sports = INITIAL_SPORTS;
+    }
     return this.data.sports;
+  }
+
+  public toggleSportActive(sportId: string): Sport | null {
+    const sport = (this.data.sports || []).find(s => s.id === sportId);
+    if (!sport) return null;
+    sport.isActive = !sport.isActive;
+    this.save();
+    return sport;
   }
 
   // Venues
@@ -285,6 +325,30 @@ class Store {
     venue.isActive = !venue.isActive;
     this.save();
     return venue;
+  }
+
+  public toggleVenueActiveByAdmin(venueId: string): Venue | null {
+    const venue = this.getVenueById(venueId);
+    if (!venue) return null;
+    venue.isActive = !venue.isActive;
+    this.save();
+    return venue;
+  }
+
+  public toggleVenueFeaturedByAdmin(venueId: string): Venue | null {
+    const venue = this.getVenueById(venueId);
+    if (!venue) return null;
+    venue.isFeatured = !venue.isFeatured;
+    this.save();
+    return venue;
+  }
+
+  public deleteVenueByAdmin(venueId: string): boolean {
+    const idx = this.data.venues.findIndex(v => v.id === venueId);
+    if (idx === -1) return false;
+    this.data.venues.splice(idx, 1);
+    this.save();
+    return true;
   }
 
   // Slots Calculation Engine

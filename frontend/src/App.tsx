@@ -5,6 +5,7 @@ import { LandingView } from './components/LandingView';
 import { VenuesCatalogView } from './components/VenuesCatalogView';
 import { MyBookingsView } from './components/MyBookingsView';
 import { OwnerPortal } from './components/OwnerPortal';
+import { AdminPanel } from './components/AdminPanel';
 import { SlotBookingModal } from './components/SlotBookingModal';
 import { AuthModal } from './components/AuthModal';
 import { ProfileView } from './components/ProfileView';
@@ -82,11 +83,30 @@ export const App: React.FC = () => {
     initSessionAndData();
   }, []);
 
+  const isOwner = user?.role === 'owner';
+  const isAdmin = Boolean(user?.isAdmin || user?.role === 'admin');
+
   // 2. Hash Change & Direct Anchor Navigation
   useEffect(() => {
     const handleHashChange = () => {
       const raw = window.location.hash.replace('#', '').trim().toLowerCase();
-      if (raw === 'venues' || raw === 'bookings' || raw === 'owner' || raw === 'profile' || raw === 'home') {
+      if (raw === 'owner') {
+        const storedUser = api.getStoredUser();
+        if (storedUser?.role === 'owner') {
+          setCurrentTab('owner');
+        } else {
+          setCurrentTab('home');
+          window.location.hash = '';
+        }
+      } else if (raw === 'admin') {
+        const storedUser = api.getStoredUser();
+        if (storedUser?.isAdmin || storedUser?.role === 'admin') {
+          setCurrentTab('admin');
+        } else {
+          setCurrentTab('home');
+          window.location.hash = '';
+        }
+      } else if (raw === 'venues' || raw === 'bookings' || raw === 'profile' || raw === 'home') {
         setCurrentTab(raw as TabType);
       } else if (raw === '404' || raw === 'notfound') {
         setCurrentTab('notfound');
@@ -106,14 +126,14 @@ export const App: React.FC = () => {
       case 'home':
         updateSeoMeta(
           'Book My Game — Kurnool Turf & Court Hourly Slot Reservations',
-          'Reserve cricket nets, football turfs, badminton courts, and swimming pools in Kurnool. Live slots, zero advance payment, pay directly at venue.',
+          'Reserve cricket turfs, pickleball turfs, football turfs, badminton courts, and swimming pools in Kurnool with instant live slots.',
           'https://bookmygame.kurnool.dev/'
         );
         break;
       case 'venues':
         updateSeoMeta(
           'Browse Sports Venues & Turfs in Kurnool | Book My Game',
-          'Discover verified sports grounds, box cricket nets, and indoor badminton courts in Kurnool with live slots and real ground photos.',
+          'Discover verified sports grounds, cricket turfs, pickleball turfs, and indoor badminton courts in Kurnool with live slots and real ground photos.',
           'https://bookmygame.kurnool.dev/#venues'
         );
         break;
@@ -129,6 +149,13 @@ export const App: React.FC = () => {
           'Turf Owner Dashboard & Verification Portal | Book My Game',
           'Register and verify your Kurnool sports facility, upload original turf photos, set hourly rates, and receive direct player UPI payments.',
           'https://bookmygame.kurnool.dev/#owner'
+        );
+        break;
+      case 'admin':
+        updateSeoMeta(
+          'Platform Admin Panel | Book My Game',
+          'Super admin control center for turf verification, bookings, users, and sports categories.',
+          'https://bookmygame.kurnool.dev/#admin'
         );
         break;
       case 'profile':
@@ -149,15 +176,20 @@ export const App: React.FC = () => {
   }, [currentTab]);
 
   const initSessionAndData = async () => {
+    let resolvedUser = api.getStoredUser();
     try {
       const freshUser = await api.verifySession();
       if (freshUser) {
+        resolvedUser = freshUser;
         setUser(freshUser);
+      } else {
+        resolvedUser = null;
+        setUser(null);
       }
     } catch (err) {
       console.warn('Session verification check:', err);
     }
-    await fetchInitialData();
+    await fetchInitialData(resolvedUser);
   };
 
   const handleLogout = () => {
@@ -167,15 +199,19 @@ export const App: React.FC = () => {
     setMyBookings([]);
     setOwnerVenues([]);
     setOwnerBookings([]);
+    if (currentTab === 'owner' || currentTab === 'admin') {
+      setCurrentTab('home');
+      window.location.hash = '';
+    }
     addToast('info', 'Signed Out', 'You have been safely signed out.');
   };
 
-  const fetchInitialData = async () => {
+  const fetchInitialData = async (resolvedUser?: User | null) => {
     await Promise.all([
       fetchSportsAndAreas(),
       fetchVenues(),
       fetchMyBookings(),
-      fetchOwnerData()
+      fetchOwnerData(resolvedUser)
     ]);
   };
 
@@ -220,8 +256,9 @@ export const App: React.FC = () => {
     }
   };
 
-  const fetchOwnerData = async () => {
-    if (!api.getToken()) return;
+  const fetchOwnerData = async (targetUser?: User | null) => {
+    const activeUser = targetUser !== undefined ? targetUser : user || api.getStoredUser();
+    if (!api.getToken() || activeUser?.role !== 'owner') return;
     try {
       const [vData, bData] = await Promise.all([
         api.getOwnerVenues(),
@@ -297,6 +334,8 @@ export const App: React.FC = () => {
         return [{ label: 'My Bookings', active: true }];
       case 'owner':
         return [{ label: 'Turf Owner Console', active: true }];
+      case 'admin':
+        return [{ label: 'Admin Panel', active: true }];
       case 'profile':
         return [{ label: 'Profile & Settings', active: true }];
       case 'notfound':
@@ -308,6 +347,18 @@ export const App: React.FC = () => {
 
   const handleTabNavigate = (tab: TabType) => {
     triggerHaptic();
+    if (tab === 'owner' && user?.role !== 'owner') {
+      setCurrentTab('home');
+      window.location.hash = '';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (tab === 'admin' && !(user?.isAdmin || user?.role === 'admin')) {
+      setCurrentTab('home');
+      window.location.hash = '';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     setCurrentTab(tab);
     window.location.hash = tab === 'home' ? '' : tab;
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -327,6 +378,7 @@ export const App: React.FC = () => {
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             onExecuteSearch={handleSearchExecute}
+            isOwner={isOwner}
           />
         );
 
@@ -353,6 +405,7 @@ export const App: React.FC = () => {
             onSelectVenue={setSelectedVenue}
             loading={loadingVenues}
             onResetFilters={handleResetFilters}
+            isOwner={isOwner}
           />
         );
 
@@ -367,6 +420,22 @@ export const App: React.FC = () => {
         );
 
       case 'owner':
+        if (!isOwner) {
+          return (
+            <LandingView
+              sports={sports}
+              trendingVenues={venues}
+              onSelectSport={handleSelectSport}
+              onSelectVenue={setSelectedVenue}
+              onExploreAll={() => handleTabNavigate('venues')}
+              onOpenOwner={() => handleTabNavigate('owner')}
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              onExecuteSearch={handleSearchExecute}
+              isOwner={false}
+            />
+          );
+        }
         return (
           <OwnerPortal
             user={user}
@@ -378,12 +447,42 @@ export const App: React.FC = () => {
           />
         );
 
+      case 'admin':
+        if (!isAdmin) {
+          return (
+            <LandingView
+              sports={sports}
+              trendingVenues={venues}
+              onSelectSport={handleSelectSport}
+              onSelectVenue={setSelectedVenue}
+              onExploreAll={() => handleTabNavigate('venues')}
+              onOpenOwner={() => handleTabNavigate('owner')}
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              onExecuteSearch={handleSearchExecute}
+              isOwner={isOwner}
+            />
+          );
+        }
+        return (
+          <AdminPanel
+            user={user}
+            onRefreshPublicData={() => {
+              fetchSportsAndAreas();
+              fetchVenues();
+              fetchOwnerData();
+            }}
+            onNotify={addToast}
+          />
+        );
+
       case 'profile':
         return (
           <ProfileView
             user={user}
             onOpenAuth={() => setIsAuthOpen(true)}
             onLogout={handleLogout}
+            onOpenAdmin={() => handleTabNavigate('admin')}
           />
         );
 
@@ -415,6 +514,7 @@ export const App: React.FC = () => {
         onOpenAuth={() => setIsAuthOpen(true)}
         onLogout={handleLogout}
         onOpenOwner={() => handleTabNavigate('owner')}
+        onOpenAdmin={() => handleTabNavigate('admin')}
         onOpenProfile={() => handleTabNavigate('profile')}
         onNavigateHome={() => handleTabNavigate('home')}
       />
@@ -426,12 +526,14 @@ export const App: React.FC = () => {
         {renderContent()}
       </main>
 
-      <Footer onNavigate={handleTabNavigate} onOpenPolicy={setActivePolicy} onSelectSport={handleSelectSport} />
+      <Footer onNavigate={handleTabNavigate} onOpenPolicy={setActivePolicy} onSelectSport={handleSelectSport} isOwner={isOwner} />
 
       <BottomNav
         currentTab={currentTab}
         onTabChange={handleTabNavigate}
         bookingsCount={myBookings.filter(b => b.status === 'confirmed').length}
+        isOwner={isOwner}
+        isAdmin={isAdmin}
       />
 
       {/* Modals */}
@@ -447,7 +549,10 @@ export const App: React.FC = () => {
         onSuccess={(loggedUser) => {
           setUser(loggedUser);
           fetchMyBookings();
-          fetchOwnerData();
+          fetchOwnerData(loggedUser);
+          if (loggedUser.role !== 'owner' && currentTab === 'owner') {
+            handleTabNavigate('home');
+          }
           addToast(
             'success',
             'Signed In Successfully',

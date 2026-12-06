@@ -7,6 +7,7 @@ export interface User {
   phoneVerified?: boolean;
   avatarUrl?: string;
   role: 'player' | 'owner' | 'admin';
+  isAdmin?: boolean;
   authProvider?: 'local' | 'google';
   googleId?: string;
   emailVerified?: boolean;

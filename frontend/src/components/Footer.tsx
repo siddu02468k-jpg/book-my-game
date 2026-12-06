@@ -8,9 +8,10 @@ interface FooterProps {
   onNavigate: (tab: any) => void;
   onOpenPolicy: (policy: PolicyType) => void;
   onSelectSport?: (sport: string) => void;
+  isOwner?: boolean;
 }
 
-export const Footer: React.FC<FooterProps> = ({ onNavigate, onOpenPolicy, onSelectSport }) => {
+export const Footer: React.FC<FooterProps> = ({ onNavigate, onOpenPolicy, onSelectSport, isOwner = false }) => {
   const currentYear = new Date().getFullYear();
 
   const scrollToTop = () => {
@@ -21,7 +22,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, onOpenPolicy, onSele
   return (
     <footer className="mt-16 bg-[#070b09] border-t border-[#1e2923] text-slate-400 text-xs">
       <div className="max-w-6xl mx-auto px-4 py-12">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
+        <div className={`grid grid-cols-1 ${isOwner ? 'md:grid-cols-4' : 'md:grid-cols-3'} gap-8`}>
           
           {/* Brand & Kurnool Info */}
           <div className="space-y-3">
@@ -73,7 +74,23 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, onOpenPolicy, onSele
                   }}
                   className="hover:text-sport-400 transition"
                 >
-                  Box Cricket Nets & Turf
+                  Cricket &amp; Box Turf Arenas
+                </button>
+              </li>
+              <li>
+                <button
+                  onClick={() => {
+                    triggerHaptic('light');
+                    if (onSelectSport) {
+                      onSelectSport('pickleball');
+                    } else {
+                      onNavigate('venues');
+                    }
+                    scrollToTop();
+                  }}
+                  className="hover:text-sport-400 transition"
+                >
+                  Pickleball Turfs
                 </button>
               </li>
               <li>
@@ -107,58 +124,60 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, onOpenPolicy, onSele
             </ul>
           </div>
 
-          {/* Turf Operators & Owners */}
-          <div>
-            <h4 className="text-xs font-black text-white uppercase tracking-wider mb-3">Venue Operators</h4>
-            <ul className="space-y-2 text-[11px]">
-              <li>
-                <button
-                  onClick={() => {
-                    triggerHaptic('light');
-                    onNavigate('owner');
-                    scrollToTop();
-                  }}
-                  className="hover:text-sport-400 transition text-sport-400 font-bold"
-                >
-                  + List & Verify Your Turf
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => {
-                    triggerHaptic('light');
-                    onOpenPolicy('verification');
-                  }}
-                  className="hover:text-sport-400 transition"
-                >
-                  Owner Verification Guidelines
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => {
-                    triggerHaptic('light');
-                    onOpenPolicy('refund');
-                  }}
-                  className="hover:text-sport-400 transition"
-                >
-                  Cancellation & Refund Terms
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => {
-                    triggerHaptic('light');
-                    onNavigate('owner');
-                    scrollToTop();
-                  }}
-                  className="hover:text-sport-400 transition"
-                >
-                  Manager Console & UPI Setup
-                </button>
-              </li>
-            </ul>
-          </div>
+          {/* Turf Operators & Owners (Visible Only to Logged-in Turf Owners) */}
+          {isOwner && (
+            <div>
+              <h4 className="text-xs font-black text-white uppercase tracking-wider mb-3">Venue Operators</h4>
+              <ul className="space-y-2 text-[11px]">
+                <li>
+                  <button
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onNavigate('owner');
+                      scrollToTop();
+                    }}
+                    className="hover:text-sport-400 transition text-sport-400 font-bold"
+                  >
+                    + List & Verify Your Turf
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onOpenPolicy('verification');
+                    }}
+                    className="hover:text-sport-400 transition"
+                  >
+                    Owner Verification Guidelines
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onOpenPolicy('refund');
+                    }}
+                    className="hover:text-sport-400 transition"
+                  >
+                    Cancellation & Refund Terms
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => {
+                      triggerHaptic('light');
+                      onNavigate('owner');
+                      scrollToTop();
+                    }}
+                    className="hover:text-sport-400 transition"
+                  >
+                    Manager Console & UPI Setup
+                  </button>
+                </li>
+              </ul>
+            </div>
+          )}
 
           {/* Support & Contact (Clickable Phone & Email) */}
           <div>
@@ -166,25 +185,34 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, onOpenPolicy, onSele
             <div className="space-y-2.5 text-[11px]">
               <div>
                 <span className="block text-[10px] text-slate-500 uppercase font-bold">Call Support:</span>
-                <a
-                  href="tel:+919876543210"
-                  onClick={() => triggerHaptic('light')}
-                  className="flex items-center space-x-1.5 text-sport-400 hover:text-sport-300 font-bold transition mt-0.5"
-                >
-                  <Phone className="w-3.5 h-3.5" />
-                  <span>+91 98765 43210</span>
-                </a>
+                <div className="space-y-1 mt-0.5">
+                  {[
+                    { raw: '+918522080308', label: '+91 85220 80308' },
+                    { raw: '+919014816609', label: '+91 90148 16609' },
+                    { raw: '+919676693867', label: '+91 96766 93867' },
+                  ].map((num) => (
+                    <a
+                      key={num.raw}
+                      href={`tel:${num.raw}`}
+                      onClick={() => triggerHaptic('light')}
+                      className="flex items-center space-x-1.5 text-sport-400 hover:text-sport-300 font-bold transition"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      <span>{num.label}</span>
+                    </a>
+                  ))}
+                </div>
               </div>
 
               <div>
                 <span className="block text-[10px] text-slate-500 uppercase font-bold">Email Inquiries:</span>
                 <a
-                  href="mailto:support@bookmygame.kurnool.dev"
+                  href="mailto:bookmygame07@gmail.com"
                   onClick={() => triggerHaptic('light')}
                   className="flex items-center space-x-1.5 text-slate-300 hover:text-sport-400 transition mt-0.5 break-all"
                 >
                   <Mail className="w-3.5 h-3.5 text-slate-400" />
-                  <span>support@bookmygame.kurnool.dev</span>
+                  <span>bookmygame07@gmail.com</span>
                 </a>
               </div>
 

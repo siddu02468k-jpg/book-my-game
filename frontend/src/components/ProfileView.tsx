@@ -7,12 +7,14 @@ interface ProfileViewProps {
   user: User | null;
   onOpenAuth: () => void;
   onLogout: () => void;
+  onOpenAdmin?: () => void;
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
   user,
   onOpenAuth,
   onLogout,
+  onOpenAdmin,
 }) => {
   return (
     <div className="space-y-5 pb-20">
@@ -61,7 +63,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
               </div>
             </div>
-            <div className="flex flex-col sm:flex-row gap-2">
+            <div className="flex flex-wrap gap-2">
+              {(user.isAdmin || user.role === 'admin') && onOpenAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic();
+                    onOpenAdmin();
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-xs font-black text-amber-300 border border-amber-500/30 transition flex items-center space-x-1"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Admin Panel</span>
+                </button>
+              )}
               <button
                 onClick={() => {
                   triggerHaptic();
@@ -104,21 +119,32 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       <div className="bg-[#111815] border border-[#1e2923] rounded-2xl p-5 space-y-3">
         <h3 className="text-sm font-black text-white uppercase tracking-tight">Kurnool Support &amp; Help</h3>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="flex items-start space-x-2 p-3 rounded-xl bg-[#0a0f0d] border border-[#1e2923] text-slate-200">
+            <Phone className="w-4 h-4 text-sport-400 flex-shrink-0 mt-0.5" />
+            <div className="flex flex-col space-y-1">
+              {[
+                { raw: '+918522080308', label: '+91 85220 80308' },
+                { raw: '+919014816609', label: '+91 90148 16609' },
+                { raw: '+919676693867', label: '+91 96766 93867' },
+              ].map((num) => (
+                <a
+                  key={num.raw}
+                  href={`tel:${num.raw}`}
+                  onClick={() => triggerHaptic('light')}
+                  className="hover:text-sport-400 font-semibold transition"
+                >
+                  {num.label}
+                </a>
+              ))}
+            </div>
+          </div>
           <a
-            href="tel:+919876543210"
+            href="mailto:bookmygame07@gmail.com"
             onClick={() => triggerHaptic('light')}
             className="flex items-center space-x-2 p-3 rounded-xl bg-[#0a0f0d] border border-[#1e2923] hover:border-sport-500/40 text-slate-200 transition"
           >
-            <Phone className="w-4 h-4 text-sport-400 flex-shrink-0" />
-            <span>+91 98765 43210</span>
-          </a>
-          <a
-            href="mailto:support@bookmygame.kurnool.dev"
-            onClick={() => triggerHaptic('light')}
-            className="flex items-center space-x-2 p-3 rounded-xl bg-[#0a0f0d] border border-[#1e2923] hover:border-sport-500/40 text-slate-200 transition truncate"
-          >
             <Mail className="w-4 h-4 text-sport-400 flex-shrink-0" />
-            <span className="truncate">support@bookmygame.kurnool.dev</span>
+            <span className="break-all text-[11px] sm:text-xs">bookmygame07@gmail.com</span>
           </a>
           <div className="flex items-center space-x-2 p-3 rounded-xl bg-[#0a0f0d] border border-[#1e2923] text-slate-300">
             <MapPin className="w-4 h-4 text-sport-400 flex-shrink-0" />

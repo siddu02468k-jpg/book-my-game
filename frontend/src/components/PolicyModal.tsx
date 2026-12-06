@@ -28,7 +28,7 @@ export const PolicyModal: React.FC<PolicyModalProps> = ({ policy, onClose }) => 
             <div className="mt-4 p-3 rounded-xl bg-[#16201b] border border-[#1e2923] space-y-2 text-xs">
               <div className="flex items-center space-x-2 text-slate-200">
                 <span className="text-sport-400 font-bold">✓</span>
-                <span>Zero Advance Deposit — Players pay directly at the venue</span>
+                <span>Flexible Payment Options — Pay directly via UPI or at the venue</span>
               </div>
               <div className="flex items-center space-x-2 text-slate-200">
                 <span className="text-sport-400 font-bold">✓</span>
@@ -55,7 +55,7 @@ export const PolicyModal: React.FC<PolicyModalProps> = ({ policy, onClose }) => 
                 <strong>1. Hourly Slot Reservations:</strong> Each reservation holds the designated court or turf exclusively for the booked timeframe. Players must arrive 10 minutes prior to scheduled start time.
               </p>
               <p>
-                <strong>2. Venue Payment Policy:</strong> The slot rate is paid directly to the venue operator upon arrival via cash or the turf's registered UPI ID.
+                <strong>2. Payment Options:</strong> Players can choose to pay via direct UPI or pay at the venue upon arrival using cash or the turf's registered UPI ID.
               </p>
               <p>
                 <strong>3. Ground Conduct:</strong> Players must adhere to venue guidelines, wear appropriate athletic footwear (non-marking shoes for badminton, rubber studs for AstroTurf), and respect equipment.

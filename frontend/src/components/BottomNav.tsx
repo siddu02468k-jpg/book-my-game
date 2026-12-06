@@ -1,31 +1,39 @@
 import React from 'react';
-import { Home, Compass, CalendarCheck, ShieldAlert, UserCheck } from 'lucide-react';
+import { Home, Compass, CalendarCheck, ShieldAlert, UserCheck, ShieldCheck } from 'lucide-react';
 import { triggerHaptic } from '../utils/device';
 
-export type TabType = 'home' | 'venues' | 'bookings' | 'owner' | 'profile' | 'notfound';
+export type TabType = 'home' | 'venues' | 'bookings' | 'owner' | 'admin' | 'profile' | 'notfound';
 
 interface BottomNavProps {
   currentTab: TabType;
   onTabChange: (tab: TabType) => void;
   bookingsCount: number;
+  isOwner?: boolean;
+  isAdmin?: boolean;
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
   currentTab,
   onTabChange,
   bookingsCount,
+  isOwner = false,
+  isAdmin = false,
 }) => {
   const tabs = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'venues', label: 'Venues', icon: Compass },
     { id: 'bookings', label: 'Bookings', icon: CalendarCheck, badge: bookingsCount > 0 ? bookingsCount : null },
-    { id: 'owner', label: 'Turf Owner', icon: ShieldAlert },
+    ...(isOwner ? [{ id: 'owner', label: 'Turf Owner', icon: ShieldAlert }] : []),
+    ...(isAdmin ? [{ id: 'admin', label: 'Admin', icon: ShieldCheck }] : []),
     { id: 'profile', label: 'Profile', icon: UserCheck },
   ];
 
+  const gridColsClass =
+    tabs.length === 6 ? 'grid-cols-6' : tabs.length === 5 ? 'grid-cols-5' : 'grid-cols-4';
+
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-40 bg-[#0a0f0d]/90 backdrop-blur-2xl border-t border-[#1e2923] shadow-2xl safe-padding-bottom">
-      <div className="max-w-md mx-auto grid grid-cols-5 items-center px-2 py-1.5">
+      <div className={`max-w-md mx-auto grid ${gridColsClass} items-center px-2 py-1.5`}>
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = currentTab === tab.id;

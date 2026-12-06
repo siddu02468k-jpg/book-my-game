@@ -8,6 +8,7 @@ import venuesRoutes from './routes/venues.routes';
 import bookingsRoutes from './routes/bookings.routes';
 import ownerRoutes from './routes/owner.routes';
 import paymentsRoutes from './routes/payments.routes';
+import adminRoutes from './routes/admin.routes';
 import { store } from './db/store';
 import { monitor } from './utils/monitoring';
 import { apiRateLimiter } from './middleware/rateLimiter';
@@ -135,6 +136,7 @@ app.use('/api/venues', venuesRoutes);
 app.use('/api/bookings', bookingsRoutes);
 app.use('/api/owner', ownerRoutes);
 app.use('/api/payments', paymentsRoutes);
+app.use('/api/admin', adminRoutes);
 
 // Production Static Serving
 const frontendDist = path.resolve(__dirname, '..', '..', 'frontend', 'dist');

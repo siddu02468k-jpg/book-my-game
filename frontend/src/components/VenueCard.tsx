@@ -17,6 +17,7 @@ export const VenueCard: React.FC<VenueCardProps> = ({ venue, onSelect }) => {
       case 'swimming': return '🏊';
       case 'tennis': return '🎾';
       case 'basketball': return '🏀';
+      case 'pickleball': return '🏓';
       default: return '🏅';
     }
   };

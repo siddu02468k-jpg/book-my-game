@@ -52,9 +52,17 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({ onGoHome, onExploreV
 
       <div className="mt-12 p-4 rounded-2xl bg-[#111815] border border-[#1e2923] text-xs text-slate-400 max-w-sm">
         <p>
-          Need urgent help with a booking? Contact our Kurnool support desk directly at{' '}
-          <a href="tel:+919876543210" className="text-sport-400 font-bold hover:underline">
-            +91 98765 43210
+          Need urgent help with a booking? Contact our Kurnool support desk at{' '}
+          <a href="tel:+918522080308" className="text-sport-400 font-bold hover:underline">
+            +91 85220 80308
+          </a>
+          ,{' '}
+          <a href="tel:+919014816609" className="text-sport-400 font-bold hover:underline">
+            +91 90148 16609
+          </a>
+          , or{' '}
+          <a href="tel:+919676693867" className="text-sport-400 font-bold hover:underline">
+            +91 96766 93867
           </a>
         </p>
       </div>

@@ -18,7 +18,7 @@ import {
   getAdminVenues,
   verifyVenueByAdmin
 } from '../controllers/owner.controller';
-import { authenticateToken } from '../middleware/auth';
+import { authenticateToken, requireAdmin } from '../middleware/auth';
 
 const router = Router();
 
@@ -46,8 +46,8 @@ router.get('/backup/export', exportBackup);
 router.post('/backup/restore', restoreBackup);
 router.get('/system-health', getSystemHealth);
 
-// Platform Admin Verification & Superuser Management
-router.get('/admin/venues', getAdminVenues);
-router.put('/admin/venues/:id/verify', verifyVenueByAdmin);
+// Platform Admin Verification & Superuser Management (strictly admin-protected)
+router.get('/admin/venues', authenticateToken, requireAdmin, getAdminVenues);
+router.put('/admin/venues/:id/verify', authenticateToken, requireAdmin, verifyVenueByAdmin);
 
 export default router;

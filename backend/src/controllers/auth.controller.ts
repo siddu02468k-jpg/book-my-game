@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import https from 'https';
 import jwt from 'jsonwebtoken';
 import { store } from '../db/store';
-import { JWT_SECRET, AuthenticatedRequest } from '../middleware/auth';
+import { JWT_SECRET, AuthenticatedRequest, isAdminEmail } from '../middleware/auth';
 import { User } from '../types';
 
 interface GoogleTokenPayload {
@@ -76,6 +76,7 @@ function serializeUser(user: User) {
     phone: user.phone,
     avatarUrl: user.avatarUrl,
     role: user.role,
+    isAdmin: user.role === 'admin' || isAdminEmail(user.email),
     authProvider: 'google' as const,
     emailVerified: Boolean(user.emailVerified ?? true),
     googleId: user.googleId,
@@ -142,8 +143,8 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
       user.emailVerified = true;
       user.lastLoginAt = nowIso;
       user.loginCount = (user.loginCount || 0) + 1;
-      if (requestedRole === 'owner' && user.role === 'player') {
-        user.role = 'owner';
+      if (role === 'owner' || role === 'player') {
+        user.role = requestedRole;
       }
       store.updateUser(user);
     } else {

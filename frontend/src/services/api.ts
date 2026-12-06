@@ -318,16 +318,83 @@ class ApiService {
   }
 
   public async getAdminVenues(): Promise<Venue[]> {
-    const res = await this.request<{ success: boolean; data: Venue[] }>('/api/owner/admin/venues');
+    const res = await this.request<{ success: boolean; data: Venue[] }>('/api/admin/venues');
     return res.data;
   }
 
   public async verifyVenueByAdmin(venueId: string, status: 'verified' | 'under_review' | 'rejected'): Promise<Venue> {
-    const res = await this.request<{ success: boolean; data: Venue }>(`/api/owner/admin/venues/${venueId}/verify`, {
+    const res = await this.request<{ success: boolean; data: Venue }>(`/api/admin/venues/${venueId}/verify`, {
       method: 'PUT',
       body: JSON.stringify({ status })
     });
     return res.data;
+  }
+
+  public async getAdminOverview(): Promise<any> {
+    const res = await this.request<{ success: boolean; data: any }>('/api/admin/overview');
+    return res.data;
+  }
+
+  public async toggleAdminVenueActive(venueId: string): Promise<{ success: boolean; message: string; data: Venue }> {
+    return await this.request(`/api/admin/venues/${venueId}/toggle-active`, { method: 'PUT' });
+  }
+
+  public async toggleAdminVenueFeatured(venueId: string): Promise<{ success: boolean; message: string; data: Venue }> {
+    return await this.request(`/api/admin/venues/${venueId}/toggle-featured`, { method: 'PUT' });
+  }
+
+  public async settleAdminVenueCommission(venueId: string, amount: number, ref?: string): Promise<{ success: boolean; message: string; data: Venue }> {
+    return await this.request(`/api/admin/venues/${venueId}/settle-commission`, {
+      method: 'POST',
+      body: JSON.stringify({ amount, ref }),
+    });
+  }
+
+  public async deleteAdminVenue(venueId: string): Promise<{ success: boolean; message: string }> {
+    return await this.request(`/api/admin/venues/${venueId}`, { method: 'DELETE' });
+  }
+
+  public async getAdminBookings(): Promise<Booking[]> {
+    const res = await this.request<{ success: boolean; data: Booking[] }>('/api/admin/bookings');
+    return res.data;
+  }
+
+  public async updateAdminBookingStatus(
+    bookingId: string,
+    status: 'confirmed' | 'completed' | 'cancelled',
+    paymentStatus?: 'unpaid' | 'paid'
+  ): Promise<Booking> {
+    const res = await this.request<{ success: boolean; data: Booking }>(`/api/admin/bookings/${bookingId}/status`, {
+      method: 'PUT',
+      body: JSON.stringify({ status, paymentStatus }),
+    });
+    return res.data;
+  }
+
+  public async getAdminUsers(): Promise<User[]> {
+    const res = await this.request<{ success: boolean; data: User[] }>('/api/admin/users');
+    return res.data;
+  }
+
+  public async updateAdminUserRole(userId: string, role: 'player' | 'owner' | 'admin'): Promise<{ success: boolean; message: string; data: User }> {
+    return await this.request(`/api/admin/users/${userId}/role`, {
+      method: 'PUT',
+      body: JSON.stringify({ role }),
+    });
+  }
+
+  public async getAdminLoginLogs(): Promise<any[]> {
+    const res = await this.request<{ success: boolean; data: any[] }>('/api/admin/login-logs');
+    return res.data;
+  }
+
+  public async getAdminSports(): Promise<Sport[]> {
+    const res = await this.request<{ success: boolean; data: Sport[] }>('/api/admin/sports');
+    return res.data;
+  }
+
+  public async toggleAdminSport(sportId: string): Promise<{ success: boolean; message: string; data: Sport }> {
+    return await this.request(`/api/admin/sports/${sportId}/toggle`, { method: 'PUT' });
   }
 
   public async getOwnerBookings(): Promise<Booking[]> {
