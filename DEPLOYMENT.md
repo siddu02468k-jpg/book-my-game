@@ -1,86 +1,75 @@
-# 🚀 Deployment Guide: GitHub & Render
+# Production Deployment Guide: GitHub, Managed PostgreSQL & Render
 
-This guide outlines how to push **Book My Game** to a GitHub repository and deploy it to **Render** as a full-stack production application.
-
----
-
-## 📌 Architecture on Render
-
-When deployed to Render, the application runs as a **single unified web service**:
-- The **Backend (Node.js/Express)** runs the REST API endpoints under `/api/...`.
-- The **Frontend (React/Vite)** is automatically built and served directly by the backend for all page routes.
-- **Benefit:** Zero CORS issues, single free tier service, and a single domain (e.g. `https://book-my-game.onrender.com`).
+This guide describes how to deploy **Book My Game** safely as a unified production web service with managed PostgreSQL and verified environment secrets.
 
 ---
 
-## 🛠️ Step 1: Push to GitHub
-
-### Method A: Using Git CLI
-
-Open PowerShell in the project directory:
-
-```powershell
-cd C:\Users\USER\.gemini\antigravity\scratch\book-my-game
-
-# 1. Initialize git (if not already done)
-git init
-
-# 2. Stage all files
-git add .
-
-# 3. Create your initial commit
-git commit -m "Initial commit: Book My Game fullstack sports platform"
-
-# 4. Set branch to main
-git branch -M main
-
-# 5. Link to your new GitHub repository (replace with your repo URL)
-git remote add origin https://github.com/YOUR_USERNAME/book-my-game.git
-
-# 6. Push to GitHub
-git push -u origin main
-```
-
-*(If you don't have Git installed in PATH, use **GitHub Desktop** or open this folder in **VS Code** and click "Publish to GitHub").*
+## 1. Architecture & Pre-Deployment Guarantees
+- **Unified Web Service**: Express serves `/api/*` and the compiled Vite frontend (`frontend/dist`) from a single domain (`npm start` -> `node backend/dist/server.js`).
+- **Fail-Fast Production Startup (`backend/src/config/env.ts`)**: When `NODE_ENV=production`, the server aborts startup cleanly unless:
+  - `JWT_SECRET` is configured and at least **32 characters** long (no fallback secrets generated).
+  - `GOOGLE_CLIENT_ID` is configured for verified Google Identity authentication.
+  - `DATABASE_URL` is configured for PostgreSQL persistence. *(Do **not** enable `ALLOW_JSON_FALLBACK=true` in production.)*
+- **Database Migrations Included**: `backend/db/schema.sql` and `backend/src/db/` migration utilities are tracked in the repository (ensure `.gitignore` preserves `!backend/db/*.sql`) and bundled during `npm run build`.
 
 ---
 
-## 🌐 Step 2: Deploy to Render (Free Tier)
+## 2. Required Production Environment Variables
 
-### 1. Create Render Account
-* Visit [render.com](https://render.com) and sign in with your GitHub account.
+Configure these in Render (**Environment** tab) without committing `.env` files or exposing secrets:
 
-### 2. Create New Web Service
-1. Click the **"New +"** button in your Render dashboard and select **"Web Service"**.
-2. Select your `book-my-game` GitHub repository.
-3. Configure the following service settings:
+| Variable | Required | Description |
+| :--- | :--- | :--- |
+| `NODE_ENV` | Yes | Must be `production` |
+| `PORT` | Yes | `10000` on Render |
+| `DATABASE_URL` | **Yes** | Managed PostgreSQL connection string (Render Postgres / Neon / Supabase) |
+| `JWT_SECRET` | **Yes** | Random secret >= 32 characters (e.g. `openssl rand -hex 32`) |
+| `GOOGLE_CLIENT_ID` | **Yes** | Official Google OAuth 2.0 Web Client ID |
+| `ADMIN_EMAILS` | **Bootstrap** | Comma-separated initial administrator email(s) used **only** on first-time account creation (or use `npm run admin:bootstrap -- <email>`) |
+| `BACKUP_ENCRYPTION_KEY` | Recommended | Random secret >= 32 characters for AES-256-GCM full encrypted recovery backups (`db:backup:full` / `/api/admin/recovery/*`) |
+| `FRONTEND_URL` | Recommended | Explicit HTTPS origin (e.g. `https://book-my-game.onrender.com`) |
+| `DATABASE_CA_CERT` | Optional | CA certificate PEM or file path for managed PostgreSQL TLS verification (`rejectUnauthorized: true` by default) |
+| `RAZORPAY_KEY_ID` | For Razorpay | Live/test Razorpay Key ID (`rzp_test_*` for staging, `rzp_live_*` for production) |
+| `RAZORPAY_KEY_SECRET` | For Razorpay | Razorpay API secret |
+| `RAZORPAY_WEBHOOK_SECRET` | For Webhooks | Razorpay webhook HMAC secret for `POST /api/payments/webhook` |
+
+*(Do not enter placeholder or fake credentials in production. Leave Razorpay variables empty only if intentionally running Direct UPI UTR manual confirmation mode.)*
+
+---
+
+## 3. Managed PostgreSQL Setup & Migration
+
+1. Provision a managed PostgreSQL instance (Render PostgreSQL / Neon / Supabase) with `btree_gist` extension support.
+2. Back up any pre-existing JSON store before migrating:
+   ```bash
+   cd backend
+   npm run db:backup:full
+   ```
+3. Set `DATABASE_URL` (and `DATABASE_CA_CERT` if required by your DB host). PostgreSQL enforces strict certificate verification (`rejectUnauthorized: true`) by default.
+4. Build and run the schema + non-destructive migration (`schema.sql` + `ON CONFLICT DO NOTHING`):
+   ```bash
+   cd backend
+   npm run build
+   npm run db:migrate
+   ```
+   Verify `schema_migrations`, table creation, and row counts reported by `db:migrate`.
+5. If an administrator account already existed before setting `ADMIN_EMAILS`, promote them explicitly via CLI:
+   ```bash
+   cd backend
+   npm run admin:bootstrap -- admin@yourdomain.com
+   ```
+
+---
+
+## 4. Render Web Service Configuration
 
 | Setting | Value |
 | :--- | :--- |
-| **Name** | `book-my-game` (or your choice) |
-| **Region** | Oregon (US West) or Singapore / Frankfurt |
-| **Branch** | `main` |
-| **Root Directory** | *(Leave blank)* |
 | **Runtime** | `Node` |
 | **Build Command** | `npm run install:all && npm run build` |
 | **Start Command** | `npm start` |
-| **Instance Type** | `Free` |
+| **Health Check Path** | `/api/health` |
 
-### 3. Environment Variables (Optional)
-Under the **Environment Variables** section, you can optionally add:
-* `NODE_ENV`: `production`
-* `JWT_SECRET`: *(Any secure random string, e.g. `bmg_production_secret_key_9841`)*
-
-### 4. Click "Deploy Web Service"
-* Render will clone your GitHub repository, install packages, compile both frontend and backend, and launch your server!
-* Once the build finishes, Render gives you a public URL:
-  `https://book-my-game.onrender.com`
-
----
-
-## 🩺 Step 3: Verify Your Live Deployment
-
-1. Visit your Render URL: `https://your-service-name.onrender.com`
-   * You should see the **Book My Game** dark sports interface with venue listings and the interactive slot booking grid.
-2. Check API health: `https://your-service-name.onrender.com/api/health`
-   * Should return: `{"status":"online","platform":"Book My Game — Kurnool Sports API",...}`
+Verify after deploy:
+- `GET https://<your-domain>/api/health` returns HTTP `200` with `"database": { ..., "backendType": "postgres", "connected": true }`.
+- Unauthenticated `GET /api/admin/overview` and `GET /api/owner/venues` return HTTP `401`.

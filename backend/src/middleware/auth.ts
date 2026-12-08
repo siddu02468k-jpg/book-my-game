@@ -12,48 +12,39 @@ export function getJwtSecret(): string {
   }
 
   if (process.env.NODE_ENV === 'production') {
-    console.error(
-      '🚨 [CRITICAL SECURITY] JWT_SECRET env var missing or shorter than 32 chars in production! Generating ephemeral process-only key (tokens reset on restart). Set JWT_SECRET in production environment!'
-    );
-  } else if (!cachedRuntimeSecret) {
-    console.warn('⚠️ [AUTH] JWT_SECRET not configured (>=32 chars). Using ephemeral random secret for this process.');
+    throw new Error('CRITICAL SECURITY: JWT_SECRET environment variable must be >= 32 characters in production.');
   }
 
   if (!cachedRuntimeSecret) {
+    console.warn('⚠️ [AUTH] JWT_SECRET not configured (>=32 chars). Using ephemeral random secret for non-production process.');
     cachedRuntimeSecret = crypto.randomBytes(64).toString('hex');
   }
   return cachedRuntimeSecret;
 }
 
-const DEFAULT_ADMIN_EMAILS = ['bookmygame07@gmail.com', 'siddu02468k@gmail.com'];
-
-export function isAdminEmail(email?: string): boolean {
-  if (!email) return false;
-  const clean = email.trim().toLowerCase();
-  const configured = (process.env.ADMIN_EMAILS || '')
+/**
+ * Reads explicit ADMIN_EMAILS configured by the operator.
+ * No hardcoded administrator identities are granted privileges in production.
+ * Used ONLY when bootstrapping an initial administrator account.
+ */
+export function getConfiguredAdminEmails(): string[] {
+  return (process.env.ADMIN_EMAILS || '')
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
-  return DEFAULT_ADMIN_EMAILS.includes(clean) || configured.includes(clean);
 }
 
-// Server-side JTI revocation store (clears expired tokens periodically)
-const revokedTokens = new Map<string, number>();
+export function isConfiguredAdminBootstrapEmail(email?: string): boolean {
+  if (!email) return false;
+  const clean = email.trim().toLowerCase();
+  return getConfiguredAdminEmails().includes(clean);
+}
 
-export function revokeJwtToken(jti?: string, expSeconds?: number): void {
+export async function revokeJwtToken(jti?: string, expSeconds?: number): Promise<void> {
   if (!jti) return;
   const expiresAtMs = expSeconds ? expSeconds * 1000 : Date.now() + 14 * 24 * 60 * 60 * 1000;
-  revokedTokens.set(jti, expiresAtMs);
+  await store.revokeToken(jti, expiresAtMs);
 }
-
-setInterval(() => {
-  const now = Date.now();
-  for (const [jti, exp] of revokedTokens.entries()) {
-    if (now > exp) {
-      revokedTokens.delete(jti);
-    }
-  }
-}, 60 * 60 * 1000).unref();
 
 export interface AuthenticatedRequest extends Request {
   userId?: string;
@@ -64,45 +55,63 @@ export interface AuthenticatedRequest extends Request {
   tokenExp?: number;
 }
 
-export const authenticateToken = (
+export const authenticateToken = async (
   req: AuthenticatedRequest,
   res: Response,
   next: NextFunction
-): void => {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+): Promise<void> => {
+  try {
+    const authHeader = req.headers['authorization'];
+    const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
 
-  if (!token) {
-    res.status(401).json({
-      success: false,
-      error: 'Access token required. Please sign in.'
-    });
-    return;
-  }
-
-  jwt.verify(token, getJwtSecret(), (err, decoded: any) => {
-    if (err || !decoded?.id) {
-      res.status(403).json({
-        success: false,
-        error: 'Invalid or expired authentication token.'
-      });
-      return;
-    }
-
-    if (decoded.jti && revokedTokens.has(decoded.jti)) {
+    if (!token) {
       res.status(401).json({
         success: false,
-        error: 'Session has been signed out. Please sign in again.'
+        error: 'Access token required. Please sign in.',
       });
       return;
     }
 
-    // Revalidate against live user store so deleted/demoted accounts cannot use stale claims
-    const liveUser = store.findUserById(decoded.id);
+    let decoded: any;
+    try {
+      decoded = jwt.verify(token, getJwtSecret());
+    } catch {
+      res.status(403).json({
+        success: false,
+        error: 'Invalid or expired authentication token.',
+      });
+      return;
+    }
+
+    if (!decoded?.id) {
+      res.status(403).json({
+        success: false,
+        error: 'Invalid or expired authentication token.',
+      });
+      return;
+    }
+
+    if (decoded.jti && (await store.isTokenRevoked(decoded.jti))) {
+      res.status(401).json({
+        success: false,
+        error: 'Session has been signed out. Please sign in again.',
+      });
+      return;
+    }
+
+    const liveUser = await store.findUserById(decoded.id);
     if (!liveUser) {
       res.status(401).json({
         success: false,
-        error: 'Account session is no longer valid. Please sign in again.'
+        error: 'Account session is no longer valid. Please sign in again.',
+      });
+      return;
+    }
+
+    if (liveUser.tokenValidAfter && typeof decoded.iat === 'number' && decoded.iat * 1000 < liveUser.tokenValidAfter) {
+      res.status(401).json({
+        success: false,
+        error: 'Your session privileges changed or were revoked. Please sign in again.',
       });
       return;
     }
@@ -110,28 +119,27 @@ export const authenticateToken = (
     req.userId = liveUser.id;
     req.userEmail = liveUser.email;
     req.userRole = liveUser.role;
-    req.userIsAdmin = liveUser.role === 'admin' || isAdminEmail(liveUser.email);
+    // Strictly authorize from database role so demoted administrators lose access immediately
+    req.userIsAdmin = liveUser.role === 'admin';
     req.tokenJti = decoded.jti;
     req.tokenExp = decoded.exp;
     next();
-  });
+  } catch (err) {
+    next(err);
+  }
 };
 
-/**
- * Optional auth helper: attaches verified user identity if Bearer token exists;
- * rejects explicitly invalid tokens instead of silently downgrading spoofed headers.
- */
-export const optionalAuthenticateToken = (
+export const optionalAuthenticateToken = async (
   req: AuthenticatedRequest,
   res: Response,
   next: NextFunction
-): void => {
+): Promise<void> => {
   const authHeader = req.headers['authorization'];
   if (!authHeader) {
     next();
     return;
   }
-  authenticateToken(req, res, next);
+  await authenticateToken(req, res, next);
 };
 
 export const requireOwnerOrAdmin = (
@@ -146,7 +154,7 @@ export const requireOwnerOrAdmin = (
   if (req.userRole !== 'owner' && !req.userIsAdmin) {
     res.status(403).json({
       success: false,
-      error: 'Facility Owner or Administrator privileges required.'
+      error: 'Facility Owner or Administrator privileges required.',
     });
     return;
   }
@@ -165,7 +173,7 @@ export const requireAdmin = (
   if (!req.userIsAdmin && req.userRole !== 'admin') {
     res.status(403).json({
       success: false,
-      error: 'Admin privileges required.'
+      error: 'Admin privileges required.',
     });
     return;
   }

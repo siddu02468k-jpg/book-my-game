@@ -139,11 +139,19 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center space-x-1 text-slate-400 text-xs mt-0.5">
+                    <div className="flex items-center flex-wrap gap-x-1.5 text-slate-400 text-xs mt-0.5">
                       <MapPin className="w-3 h-3 text-sport-400" />
                       <span>{booking.venueArea}, Kurnool</span>
-                      <span className="mx-1">•</span>
+                      <span>•</span>
                       <span className="capitalize text-sport-400 font-semibold">{booking.sportName}</span>
+                      {booking.resourceName && (
+                        <>
+                          <span>•</span>
+                          <span className="px-2 py-0.5 rounded-md bg-sport-500/10 border border-sport-500/20 text-sport-300 font-bold text-[11px]">
+                            {booking.resourceName}
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -157,7 +165,11 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
                 </div>
 
                 {/* Slot Details Box */}
-                <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 bg-[#0a0f0d] p-3 rounded-xl border border-[#1e2923] text-xs">
+                <div className="mt-3 grid grid-cols-2 sm:grid-cols-5 gap-2 bg-[#0a0f0d] p-3 rounded-xl border border-[#1e2923] text-xs">
+                  <div>
+                    <span className="text-[10px] text-slate-500 block">Court / Resource</span>
+                    <span className="font-bold text-white">{booking.resourceName || 'Main Court / Turf'}</span>
+                  </div>
                   <div>
                     <span className="text-[10px] text-slate-500 block">Date</span>
                     <span className="font-medium text-slate-200">{booking.date}</span>

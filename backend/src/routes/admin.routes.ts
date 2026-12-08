@@ -18,6 +18,8 @@ import {
   getAdminCommissionsReport,
   listAdminSports,
   toggleAdminSport,
+  exportFullRecoveryBackup,
+  restoreFullRecoveryBackup,
 } from '../controllers/admin.controller';
 
 const router = Router();
@@ -41,5 +43,7 @@ router.get('/audit-logs', listAdminAuditLogs);
 router.get('/commissions', getAdminCommissionsReport);
 router.get('/sports', listAdminSports);
 router.put('/sports/:id/toggle', toggleAdminSport);
+router.get('/recovery/backup', exportFullRecoveryBackup);
+router.post('/recovery/restore', restoreFullRecoveryBackup);
 
 export default router;

@@ -87,3 +87,59 @@ export function isSafeMediaUrl(val: unknown): val is string {
 export function roundCurrency(value: number): number {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 }
+
+/**
+ * Redacts connection strings, API keys, Bearer tokens, and secrets from log text.
+ */
+export function redactSensitiveText(input: unknown): string {
+  const raw = typeof input === 'string' ? input : String(input || '');
+  return raw
+    .replace(/postgres(ql)?:\/\/[^@\s]+@/gi, 'postgresql://***:***@')
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+    .replace(/\brzp_(test|live)_[A-Za-z0-9]+/gi, 'rzp_$1_[REDACTED]')
+    .replace(/(password|secret|token|signature|utr)=([^&\s]+)/gi, '$1=[REDACTED]');
+}
+
+/**
+ * Masks sensitive KYC/bank identifiers in exported backup snapshots while preserving last 4 characters.
+ */
+export function maskSensitiveIdentifier(value?: string): string | undefined {
+  if (!value) return value;
+  const clean = value.trim();
+  if (clean.length <= 4) return '****';
+  return `${'*'.repeat(clean.length - 4)}${clean.slice(-4)}`;
+}
+
+/**
+ * Validates and trims a manual refund payout reference / receipt number.
+ * Supports UPI UTRs, NEFT refs, cash receipt numbers, etc., while rejecting empty/whitespace/control strings.
+ */
+export function validateManualRefundReference(
+  raw: unknown
+): { ok: true; reference: string } | { ok: false; error: string } {
+  if (typeof raw !== 'string') {
+    return { ok: false, error: 'A valid manual refund reference or receipt number is required.' };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Manual refund reference cannot be empty or whitespace-only.' };
+  }
+  if (/[\x00-\x1F\x7F]/.test(trimmed)) {
+    return { ok: false, error: 'Manual refund reference contains invalid control characters.' };
+  }
+  if (trimmed.length < 2 || trimmed.length > 120 || !/[A-Za-z0-9]/.test(trimmed)) {
+    return {
+      ok: false,
+      error: 'Manual refund reference must be 2–120 valid characters (e.g., UPI UTR, NEFT ref, or cash receipt).',
+    };
+  }
+  return { ok: true, reference: trimmed };
+}
+
+/**
+ * Strips internal security hashes before returning Booking objects in API payloads.
+ */
+export function sanitizeBookingForResponse<T extends { guestAccessTokenHash?: string }>(booking: T): Omit<T, 'guestAccessTokenHash'> {
+  const { guestAccessTokenHash: _hash, ...safe } = booking;
+  return safe;
+}

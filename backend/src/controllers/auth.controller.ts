@@ -3,7 +3,12 @@ import crypto from 'crypto';
 import https from 'https';
 import jwt from 'jsonwebtoken';
 import { store } from '../db/store';
-import { getJwtSecret, AuthenticatedRequest, isAdminEmail, revokeJwtToken } from '../middleware/auth';
+import {
+  getJwtSecret,
+  AuthenticatedRequest,
+  isConfiguredAdminBootstrapEmail,
+  revokeJwtToken,
+} from '../middleware/auth';
 import { User } from '../types';
 
 interface GoogleTokenPayload {
@@ -76,7 +81,7 @@ function serializeUser(user: User) {
     phone: user.phone,
     avatarUrl: user.avatarUrl,
     role: user.role,
-    isAdmin: user.role === 'admin' || isAdminEmail(user.email),
+    isAdmin: user.role === 'admin',
     authProvider: 'google' as const,
     emailVerified: Boolean(user.emailVerified ?? true),
     googleId: user.googleId,
@@ -125,10 +130,18 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
 
     const { credential, role } = req.body;
 
+    if (role === 'admin') {
+      res.status(403).json({
+        success: false,
+        error: 'Users cannot self-assign administrator privileges.',
+      });
+      return;
+    }
+
     if (!credential || typeof credential !== 'string') {
       res.status(400).json({
         success: false,
-        error: 'Official Google Sign-In credential is required.'
+        error: 'Official Google Sign-In credential is required.',
       });
       return;
     }
@@ -137,7 +150,7 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
     if (!googleCheck.valid || !googleCheck.payload) {
       res.status(401).json({
         success: false,
-        error: googleCheck.error || 'Google Sign-In verification failed.'
+        error: googleCheck.error || 'Google Sign-In verification failed.',
       });
       return;
     }
@@ -147,11 +160,10 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
     const googleName = (payload.name || payload.given_name || cleanEmail.split('@')[0]).trim();
     const googlePicture = payload.picture || '';
     const googleSub = payload.sub;
-    // Never allow self-escalation to 'admin' from request body
     const requestedRole: 'player' | 'owner' = role === 'owner' ? 'owner' : 'player';
     const nowIso = new Date().toISOString();
 
-    let user = store.findUserByEmail(cleanEmail);
+    let user = await store.findUserByEmail(cleanEmail);
     if (user) {
       user.name = googleName || user.name;
       if (googlePicture) {
@@ -162,30 +174,33 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
       user.emailVerified = true;
       user.lastLoginAt = nowIso;
       user.loginCount = (user.loginCount || 0) + 1;
-      // Preserve explicit admin role if previously promoted; otherwise switch player/owner cleanly
+      // Preserve explicit DB role ('admin' stays 'admin' unless demoted; demoted users are never auto-re-promoted by email)
       if (user.role !== 'admin') {
         user.role = requestedRole;
       }
-      store.updateUser(user);
+      user = await store.updateUser(user);
     } else {
-      user = {
+      // Initial bootstrap: only new accounts matching explicit ADMIN_EMAILS receive initial admin role
+      const initialRole: 'player' | 'owner' | 'admin' = isConfiguredAdminBootstrapEmail(cleanEmail)
+        ? 'admin'
+        : requestedRole;
+      user = await store.createUser({
         id: `usr_g_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
         name: googleName,
         email: cleanEmail,
         avatarUrl: googlePicture || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(googleName)}`,
-        role: requestedRole,
+        role: initialRole,
         authProvider: 'google',
         googleId: googleSub,
         emailVerified: true,
         phone: '',
         lastLoginAt: nowIso,
         loginCount: 1,
-        createdAt: nowIso
-      };
-      store.createUser(user);
+        createdAt: nowIso,
+      });
     }
 
-    store.recordLoginEvent({
+    await store.recordLoginEvent({
       id: `lgn_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
       userId: user.id,
       email: user.email,
@@ -196,7 +211,7 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
       verifiedByPhoneOtp: false,
       loggedInAt: nowIso,
       ipAddress: req.ip,
-      userAgent: req.headers['user-agent']
+      userAgent: req.headers['user-agent'],
     });
 
     const token = issueSignedSessionToken(user);
@@ -206,8 +221,8 @@ export const googleAuth = async (req: Request, res: Response): Promise<void> => 
       message: 'Signed in with Google successfully.',
       data: {
         token,
-        user: serializeUser(user)
-      }
+        user: serializeUser(user),
+      },
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message || 'Server error during Google authentication.' });
@@ -221,7 +236,7 @@ export const getProfile = async (req: AuthenticatedRequest, res: Response): Prom
       return;
     }
 
-    const user = store.findUserById(req.userId);
+    const user = await store.findUserById(req.userId);
     if (!user) {
       res.status(404).json({ success: false, error: 'User profile not found' });
       return;
@@ -229,7 +244,7 @@ export const getProfile = async (req: AuthenticatedRequest, res: Response): Prom
 
     res.json({
       success: true,
-      data: serializeUser(user)
+      data: serializeUser(user),
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message || 'Error fetching user profile' });
@@ -241,28 +256,27 @@ export const refreshSessionToken = async (req: AuthenticatedRequest, res: Respon
     res.status(401).json({ success: false, error: 'Unauthorized' });
     return;
   }
-  const user = store.findUserById(req.userId);
+  const user = await store.findUserById(req.userId);
   if (!user) {
     res.status(404).json({ success: false, error: 'User not found' });
     return;
   }
 
-  // Rotate token cleanly
-  revokeJwtToken(req.tokenJti, req.tokenExp);
+  await revokeJwtToken(req.tokenJti, req.tokenExp);
   const newToken = issueSignedSessionToken(user);
   res.json({
     success: true,
     data: {
       token: newToken,
-      user: serializeUser(user)
-    }
+      user: serializeUser(user),
+    },
   });
 };
 
 export const logoutSession = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-  revokeJwtToken(req.tokenJti, req.tokenExp);
+  await revokeJwtToken(req.tokenJti, req.tokenExp);
   res.json({
     success: true,
-    message: 'Signed out cleanly on server.'
+    message: 'Signed out cleanly on server.',
   });
 };

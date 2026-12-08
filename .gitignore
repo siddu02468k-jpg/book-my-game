@@ -11,9 +11,11 @@ frontend/dist/
 # Environment variables
 .env
 .env.*
+!.env.example
 *.env
 backend/.env
 backend/.env.*
+!backend/.env.example
 frontend/.env
 frontend/.env.*
 
@@ -23,6 +25,7 @@ backend/backups/
 *.bak
 *.backup
 *.sql
+!backend/db/*.sql
 *.sqlite
 
 # Production build outputs

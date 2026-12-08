@@ -18,7 +18,7 @@ import {
   Sparkles,
   ShieldCheck
 } from 'lucide-react';
-import { Venue, SlotAvailability, Booking } from '../types';
+import { Venue, VenueResource, SlotAvailability, Booking } from '../types';
 import { api } from '../services/api';
 import { triggerHaptic } from '../utils/device';
 
@@ -40,6 +40,8 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
 }) => {
   const [selectedDate, setSelectedDate] = useState<string>(() => getIstDateStr(0));
   const [selectedSport, setSelectedSport] = useState<string>('');
+  const [resources, setResources] = useState<VenueResource[]>([]);
+  const [selectedResourceId, setSelectedResourceId] = useState<string>('');
   const [duration, setDuration] = useState<number>(1);
   const [selectedStartHour, setSelectedStartHour] = useState<number | null>(null);
 
@@ -69,7 +71,27 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
       setUtrInput('');
       setError(null);
       setSelectedStartHour(null);
-      setSelectedSport(venue.sports[0] || 'badminton');
+      const initialSport = venue.sports[0] || 'badminton';
+      setSelectedSport(initialSport);
+
+      const initialResources = Array.isArray(venue.resources) ? venue.resources : [];
+      setResources(initialResources);
+      const initialMatching = initialResources.filter(
+        (r) => !r.sportSlug || r.sportSlug.toLowerCase() === initialSport.toLowerCase()
+      );
+      const firstActive =
+        initialMatching.find((r) => r.isActive && r.status === 'active') || initialMatching[0];
+      setSelectedResourceId(firstActive?.id || '');
+
+      api
+        .getVenueResources(venue.id)
+        .then((fresh) => {
+          if (Array.isArray(fresh)) {
+            setResources(fresh);
+          }
+        })
+        .catch(() => undefined);
+
       const user = api.getStoredUser();
       if (user) {
         setPlayerName(user.name);
@@ -81,19 +103,62 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
     }
   }, [venue?.id]);
 
+  // Filter resources strictly by selected sport and auto-select a valid active resource on sport change
+  const normalizedSelectedSport = (selectedSport || venue?.sports?.[0] || '').toLowerCase();
+  const filteredResources = resources.filter(
+    (r) => !r.sportSlug || r.sportSlug.toLowerCase() === normalizedSelectedSport
+  );
+
   useEffect(() => {
-    if (venue) {
-      fetchSlots(venue.id, selectedDate);
+    if (!venue) return;
+    const matching = resources.filter(
+      (r) => !r.sportSlug || r.sportSlug.toLowerCase() === normalizedSelectedSport
+    );
+    if (matching.length === 0) {
+      setSelectedResourceId('');
+      setSelectedStartHour(null);
+      setSlots([]);
+      return;
     }
-  }, [venue?.id, selectedDate]);
+    setSelectedResourceId((prev) => {
+      const current = matching.find((r) => r.id === prev);
+      if (current && current.isActive && current.status === 'active') {
+        return current.id;
+      }
+      const activeMatch = matching.find((r) => r.isActive && r.status === 'active');
+      if (activeMatch) return activeMatch.id;
+      return current ? current.id : matching[0].id;
+    });
+  }, [venue?.id, normalizedSelectedSport, resources]);
+
+  useEffect(() => {
+    if (!venue) return;
+    if (filteredResources.length === 0) {
+      setSlots([]);
+      setSelectedStartHour(null);
+      return;
+    }
+    const targetResId =
+      selectedResourceId && filteredResources.some((r) => r.id === selectedResourceId)
+        ? selectedResourceId
+        : filteredResources[0]?.id;
+    if (targetResId) {
+      fetchSlots(venue.id, selectedDate, targetResId);
+    }
+  }, [venue?.id, selectedDate, selectedResourceId, normalizedSelectedSport, filteredResources.length]);
 
   if (!venue) return null;
 
-  const fetchSlots = async (venueId: string, date: string) => {
+  const selectedResource = filteredResources.find((r) => r.id === selectedResourceId) || filteredResources[0];
+  const isSelectedResourceAvailable = Boolean(
+    selectedResource && selectedResource.isActive && selectedResource.status === 'active'
+  );
+
+  const fetchSlots = async (venueId: string, date: string, resourceId?: string) => {
     try {
       setLoadingSlots(true);
       setError(null);
-      const data = await api.getVenueSlots(venueId, date);
+      const data = await api.getVenueSlots(venueId, date, resourceId);
       setSlots(data);
       setSelectedStartHour(null);
     } catch (err: any) {
@@ -111,10 +176,18 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
 
   const handleSelectSlot = (hour: number) => {
     triggerHaptic();
+    if (!isSelectedResourceAvailable) {
+      setError(
+        selectedResource?.status === 'maintenance'
+          ? `${selectedResource.name} is currently under maintenance.`
+          : `${selectedResource?.name || 'Selected resource'} is currently disabled.`
+      );
+      return;
+    }
     const requiredHours = duration;
     for (let h = hour; h < hour + requiredHours; h++) {
       const s = slots.find((item) => item.hour === h);
-      if (!s || s.isBooked || s.isPast) {
+      if (!s || s.isBooked || s.isPast || s.isMaintenance || s.isDisabled) {
         setError(`Cannot select ${requiredHours} hours starting at this slot (one or more slots are unavailable).`);
         return;
       }
@@ -125,6 +198,10 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
 
   const handleStartBooking = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isSelectedResourceAvailable) {
+      setError('Selected court / net is currently unavailable for booking.');
+      return;
+    }
     if (selectedStartHour === null) {
       setError('Please select an available start slot from the matrix below.');
       return;
@@ -139,6 +216,7 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
       setError(null);
       const booking = await api.createBooking({
         venueId: venue.id,
+        resourceId: selectedResourceId || undefined,
         sportSlug: selectedSport,
         date: selectedDate,
         startHour: selectedStartHour,
@@ -173,7 +251,7 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
     try {
       setSubmitting(true);
       setError(null);
-      const orderRes = await api.createPaymentOrder(pendingBooking.id);
+      const orderRes = await api.createPaymentOrder(pendingBooking.id, pendingBooking.guestAccessToken);
       if (orderRes?.mode !== 'razorpay' || !orderRes?.data?.orderId) {
         setError('Razorpay gateway is not active. Please use Direct UPI QR + UTR below.');
         return;
@@ -204,11 +282,15 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
         order_id: orderRes.data.orderId,
         handler: async (response: any) => {
           try {
-            const verified = await api.verifyPayment(pendingBooking.id, {
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-            });
+            const verified = await api.verifyPayment(
+              pendingBooking.id,
+              {
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              },
+              pendingBooking.guestAccessToken
+            );
             triggerHaptic();
             setConfirmedBooking(verified);
             setCurrentStage('confirmed');
@@ -239,7 +321,7 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
     try {
       setSubmitting(true);
       setError(null);
-      const res = await api.submitDirectUpiUtr(pendingBooking.id, cleanUtr);
+      const res = await api.submitDirectUpiUtr(pendingBooking.id, cleanUtr, pendingBooking.guestAccessToken);
       triggerHaptic();
       setConfirmedBooking(res.data);
       setCurrentStage('confirmed');
@@ -258,7 +340,7 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
 `⚡ *BOOK MY GAME PASS* ⚡
 ━━━━━━━━━━━━━━━━━━
 🎫 *Ref ID:* ${confirmedBooking.bookingRef}
-🏟️ *Venue:* ${confirmedBooking.venueName}
+🏟️ *Venue:* ${confirmedBooking.venueName}${confirmedBooking.resourceName ? `\n🏏 *Court / Resource:* ${confirmedBooking.resourceName}` : ''}
 📍 *Area:* ${confirmedBooking.venueArea}, Kurnool
 🏅 *Sport:* ${confirmedBooking.sportName}
 📅 *Date:* ${confirmedBooking.date}
@@ -279,7 +361,9 @@ _Show this message to the venue operator upon arrival._`;
   const checkDate = new Date(`${selectedDate}T12:00:00Z`);
   const dayOfWeek = checkDate.getUTCDay();
   const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
-  const currentHourlyRate = (isWeekend && venue.weekendPricePerHour) ? venue.weekendPricePerHour : venue.pricePerHour;
+  const activeWeekdayPrice = selectedResource ? selectedResource.pricePerHour : venue.pricePerHour;
+  const activeWeekendPrice = selectedResource?.weekendPricePerHour ?? venue.weekendPricePerHour;
+  const currentHourlyRate = isWeekend && activeWeekendPrice ? activeWeekendPrice : activeWeekdayPrice;
   const baseSlotAmount = currentHourlyRate * duration; // Turf Owner's full base price (e.g. ₹1,000)
   const platformFee = Math.round(baseSlotAmount * (venue.commissionRate || 0.05)); // 5% Platform Fee added on top (e.g. ₹50)
   const totalAmount = baseSlotAmount + platformFee; // Total customer pays (e.g. ₹1,050)
@@ -305,7 +389,7 @@ _Show this message to the venue operator upon arrival._`;
     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
       {sectionSlots.map((slot) => {
         const isSelected = selectedStartHour === slot.hour;
-        const isDisabled = slot.isBooked || slot.isPast;
+        const isDisabled = slot.isBooked || slot.isPast || Boolean(slot.isMaintenance) || Boolean(slot.isDisabled);
 
         return (
           <button
@@ -316,6 +400,8 @@ _Show this message to the venue operator upon arrival._`;
             className={`p-2.5 rounded-2xl border text-left transition-all relative overflow-hidden active:scale-95 ${
               isSelected
                 ? 'bg-sport-500 text-black border-sport-400 shadow-glow font-black ring-2 ring-sport-400'
+                : slot.isMaintenance
+                ? 'bg-amber-950/30 text-amber-400/70 border-amber-800/50 cursor-not-allowed'
                 : isDisabled
                 ? 'bg-[#101713]/40 text-slate-600 border-slate-800/60 cursor-not-allowed line-through'
                 : 'bg-[#16201b] hover:bg-[#1f2d26] text-slate-200 border-[#1e2923] hover:border-sport-500/50 hover:shadow-glow-sm'
@@ -330,9 +416,19 @@ _Show this message to the venue operator upon arrival._`;
               )}
             </div>
             <div className={`text-[10px] mt-1 font-semibold flex items-center justify-between ${
-              isSelected ? 'text-black/80 font-bold' : isDisabled ? 'text-slate-600' : 'text-sport-400'
+              isSelected ? 'text-black/80 font-bold' : slot.isMaintenance ? 'text-amber-400' : isDisabled ? 'text-slate-600' : 'text-sport-400'
             }`}>
-              <span>{slot.isBooked ? 'Booked' : slot.isPast ? 'Passed' : `₹${slot.price}`}</span>
+              <span>
+                {slot.isMaintenance
+                  ? 'Maintenance'
+                  : slot.isDisabled
+                  ? 'Disabled'
+                  : slot.isBooked
+                  ? 'Booked'
+                  : slot.isPast
+                  ? 'Passed'
+                  : `₹${slot.price}`}
+              </span>
               {!isDisabled && !isSelected && (
                 <span className="text-[9px] text-slate-500 font-normal">Available</span>
               )}
@@ -516,6 +612,12 @@ _Show this message to the venue operator upon arrival._`;
                 </div>
 
                 <div className="space-y-1.5 pt-2 border-t border-[#1e2923] text-xs">
+                  {confirmedBooking.resourceName && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-400">Court / Resource</span>
+                      <span className="text-sport-300 font-black">{confirmedBooking.resourceName}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <span className="text-slate-400">Date & Slot</span>
                     <span className="text-white font-bold">{confirmedBooking.date} • {confirmedBooking.startHour}:00 - {confirmedBooking.endHour}:00</span>
@@ -593,6 +695,8 @@ _Show this message to the venue operator upon arrival._`;
                         key={sp}
                         onClick={() => {
                           triggerHaptic();
+                          setError(null);
+                          setSelectedStartHour(null);
                           setSelectedSport(sp);
                         }}
                         className={`px-3.5 py-1.5 rounded-xl text-xs font-bold capitalize border transition-all active:scale-95 ${
@@ -607,6 +711,90 @@ _Show this message to the venue operator upon arrival._`;
                   </div>
                 </div>
               )}
+
+              {/* Select Court / Net / Turf Resource (filtered by Selected Sport) */}
+              <div>
+                <label className="block text-xs font-black text-slate-300 uppercase tracking-wider mb-2">
+                  Select Court / Net / Turf ({selectedSport})
+                </label>
+                {filteredResources.length === 0 ? (
+                  <div className="p-3 rounded-2xl bg-amber-950/40 border border-amber-800/60 text-amber-300 text-xs flex items-center space-x-2">
+                    <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                    <span>
+                      No courts, nets, or turfs are configured for <strong className="capitalize">{selectedSport}</strong> at this venue yet. Please choose another sport.
+                    </span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                      {filteredResources.map((resItem) => {
+                        const isResSelected = (selectedResource?.id || '') === resItem.id;
+                        const isMaintenance = resItem.status === 'maintenance';
+                        const isDisabledRes = resItem.status === 'disabled' || (!resItem.isActive && !isMaintenance);
+                        const isUnavailable = isMaintenance || isDisabledRes;
+                        const displayRate =
+                          isWeekend && resItem.weekendPricePerHour ? resItem.weekendPricePerHour : resItem.pricePerHour;
+
+                        return (
+                          <button
+                            key={resItem.id}
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic();
+                              setError(null);
+                              setSelectedResourceId(resItem.id);
+                              setSelectedStartHour(null);
+                            }}
+                            className={`p-3 rounded-2xl border text-left transition-all active:scale-95 ${
+                              isResSelected
+                                ? isUnavailable
+                                  ? 'bg-amber-950/30 border-amber-500 text-white'
+                                  : 'bg-sport-500 text-black border-sport-400 shadow-glow-sm'
+                                : isUnavailable
+                                ? 'bg-[#101713] border-slate-800 text-slate-500 hover:border-slate-700'
+                                : 'bg-[#16201b] border-[#1e2923] text-slate-200 hover:border-sport-500/50'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className={`text-xs font-black truncate ${isResSelected && !isUnavailable ? 'text-black' : 'text-white'}`}>
+                                {resItem.name}
+                              </span>
+                              <span
+                                className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase flex-shrink-0 ${
+                                  isMaintenance
+                                    ? 'bg-amber-500/20 text-amber-300'
+                                    : isDisabledRes
+                                    ? 'bg-slate-800 text-slate-400'
+                                    : isResSelected
+                                    ? 'bg-black/15 text-black'
+                                    : 'bg-sport-500/15 text-sport-400'
+                                }`}
+                              >
+                                {isMaintenance ? 'Maint.' : isDisabledRes ? 'Disabled' : 'Open'}
+                              </span>
+                            </div>
+                            <div className={`text-[10px] mt-1 font-bold ${isResSelected && !isUnavailable ? 'text-black/80' : 'text-sport-400'}`}>
+                              ₹{displayRate}/hr
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {!isSelectedResourceAvailable && selectedResource && (
+                      <div className="mt-2 p-2.5 rounded-xl bg-amber-950/40 border border-amber-800/60 text-amber-300 text-xs flex items-center space-x-2">
+                        <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                        <span>
+                          <strong>{selectedResource.name}</strong> is currently{' '}
+                          {selectedResource.status === 'maintenance'
+                            ? `under maintenance${selectedResource.maintenanceReason ? ` (${selectedResource.maintenanceReason})` : ''}`
+                            : 'disabled by the owner'}
+                          . Please select another available court/net.
+                        </span>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
 
               {/* 2. Pick Date & Duration */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -853,6 +1041,12 @@ _Show this message to the venue operator upon arrival._`;
               {/* Sticky Checkout Summary & Submit Bar */}
               <div className="sticky bottom-0 bg-[#111815]/95 backdrop-blur-xl border border-[#1e2923] p-4 rounded-3xl space-y-3 shadow-2xl -mx-1 sm:mx-0">
                 <div className="space-y-1 text-xs text-slate-300">
+                  {selectedResource && (
+                    <div className="flex justify-between items-center">
+                      <span className="text-slate-400">Selected Resource</span>
+                      <span className="text-sport-300 font-bold">{selectedResource.name}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between items-center">
                     <span className="text-slate-400">Court Slot Rate ({duration} hr)</span>
                     <span className="text-white font-medium">₹{baseSlotAmount}</span>
@@ -885,7 +1079,7 @@ _Show this message to the venue operator upon arrival._`;
 
                   <button
                     type="submit"
-                    disabled={submitting || selectedStartHour === null}
+                    disabled={submitting || selectedStartHour === null || !selectedResource || !isSelectedResourceAvailable}
                     className="w-full sm:w-auto px-7 py-3.5 rounded-2xl bg-sport-500 hover:bg-sport-400 text-black font-black text-sm transition shadow-glow active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center space-x-2"
                   >
                     <span>

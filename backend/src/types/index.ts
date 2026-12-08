@@ -11,6 +11,7 @@ export interface User {
   authProvider?: 'local' | 'google';
   googleId?: string;
   emailVerified?: boolean;
+  tokenValidAfter?: number; // Epoch ms; tokens issued before this are revoked
   lastLoginAt?: string;
   loginCount?: number;
   createdAt: string;
@@ -37,6 +38,33 @@ export interface Sport {
   icon: string;
   emoji: string;
   isActive: boolean;
+}
+
+export type ResourceStatus = 'active' | 'disabled' | 'maintenance';
+
+export interface MaintenanceWindow {
+  id: string;
+  date: string; // YYYY-MM-DD (IST)
+  startHour: number;
+  endHour: number;
+  reason?: string;
+  createdAt: string;
+}
+
+export interface VenueResource {
+  id: string;
+  venueId: string;
+  name: string;
+  sportSlug?: string;
+  pricePerHour: number;
+  weekendPricePerHour?: number;
+  isActive: boolean;
+  status: ResourceStatus;
+  maintenanceReason?: string;
+  maintenanceWindows?: MaintenanceWindow[];
+  isDefault?: boolean;
+  createdAt: string;
+  updatedAt?: string;
 }
 
 export interface Venue {
@@ -86,6 +114,7 @@ export interface Venue {
   unpaidCommission?: number; // accumulated unpaid 5% commission
   commissionThreshold?: number; // credit limit before auto-lock (e.g. 300 starter, 1000 graduated)
   isCommissionBlocked?: boolean;
+  resources?: VenueResource[];
 }
 
 export interface SlotAvailability {
@@ -95,11 +124,38 @@ export interface SlotAvailability {
   isBooked: boolean;
   isPast: boolean;
   isPendingHold?: boolean;
+  isMaintenance?: boolean;
+  isDisabled?: boolean;
+  resourceId?: string;
 }
 
 export type BookingStatus = 'pending_payment' | 'confirmed' | 'completed' | 'cancelled' | 'expired';
 export type PaymentStatus = 'unpaid' | 'pending_verification' | 'paid' | 'failed' | 'refunded';
 export type PaymentMethod = 'pay_at_venue' | 'upi' | 'razorpay';
+
+export type RefundRequestStatus =
+  | 'reserved'
+  | 'pending'
+  | 'manual_pending'
+  | 'processed'
+  | 'failed'
+  | 'timeout_unknown';
+
+export interface RefundRequestRecord {
+  requestId: string;
+  idempotencyKey?: string;
+  amount: number;
+  status: RefundRequestStatus;
+  razorpayRefundId?: string;
+  actorId?: string;
+  confirmedBy?: string;
+  confirmedAt?: string;
+  confirmedAmount?: number;
+  reference?: string;
+  createdAt: string;
+  updatedAt: string;
+  error?: string;
+}
 
 export interface Booking {
   id: string;
@@ -109,6 +165,8 @@ export interface Booking {
   venueId: string;
   venueName: string;
   venueArea: string;
+  resourceId: string;
+  resourceName?: string;
   sportSlug: string;
   sportName: string;
   date: string; // YYYY-MM-DD (IST)
@@ -127,9 +185,26 @@ export interface Booking {
   paymentMethod: PaymentMethod;
   holdExpiresAt?: string; // ISO expiration for unpaid online holds
   utrReference?: string; // Player-submitted UPI UTR reference (requires confirmation)
+  guestAccessTokenHash?: string; // SHA-256 hash of 256-bit random access token for guest bookings
+  guestAccessToken?: string; // Returned once at booking creation; never persisted in plaintext
   razorpayOrderId?: string;
+  razorpayOrderAmountPaise?: number;
+  razorpayCurrency?: string;
   razorpayPaymentId?: string;
-  refundStatus?: 'none' | 'refund_initiated' | 'refunded';
+  razorpayRefundId?: string;
+  processedRefundIds?: string[];
+  refundStatus?: 'none' | 'manual_refund_required' | 'refund_initiated' | 'refunded' | 'refund_failed';
+  requestedRefundAmount?: number;
+  pendingRefundAmount?: number;
+  failedRefundAmount?: number;
+  refundRequests?: RefundRequestRecord[];
+  refundAmount?: number;
+  refundedAt?: string;
+  manualRefundConfirmedBy?: string;
+  manualRefundConfirmedAt?: string;
+  commissionReversed?: number;
+  requiresAdminResolution?: boolean;
+  resolutionNote?: string;
   paidAt?: string;
   cancelledAt?: string;
   notes?: string;
@@ -181,6 +256,19 @@ export interface AdminAuditLog {
   details: string;
   ipAddress?: string;
   createdAt: string;
+}
+
+export interface ManualRefundAuditRecord {
+  id: string;
+  bookingId: string;
+  refundRequestId: string;
+  refundAmount: number;
+  paymentMethod: PaymentMethod;
+  reference: string;
+  confirmedBy: string;
+  confirmedAt: string;
+  previousRefundStatus: NonNullable<Booking['refundStatus']>;
+  resultingRefundStatus: NonNullable<Booking['refundStatus']>;
 }
 
 export interface Review {

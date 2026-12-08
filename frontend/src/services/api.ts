@@ -1,4 +1,4 @@
-import { User, Sport, Venue, SlotAvailability, Booking, BackendHealth, SavedAccount } from '../types';
+import { User, Sport, Venue, VenueResource, SlotAvailability, Booking, BackendHealth, SavedAccount } from '../types';
 
 const TOKEN_KEY = 'bmg_auth_token';
 const USER_KEY = 'bmg_user_profile';
@@ -232,14 +232,26 @@ class ApiService {
     return res.data;
   }
 
-  public async getVenueSlots(venueId: string, date: string): Promise<SlotAvailability[]> {
-    const res = await this.request<{ success: boolean; data: SlotAvailability[] }>(`/api/venues/${venueId}/slots?date=${date}`);
+  public async getVenueResources(venueId: string, includeUnavailable: boolean = true): Promise<VenueResource[]> {
+    const res = await this.request<{ success: boolean; data: VenueResource[] }>(
+      `/api/venues/${venueId}/resources?includeUnavailable=${includeUnavailable}`
+    );
+    return res.data;
+  }
+
+  public async getVenueSlots(venueId: string, date: string, resourceId?: string): Promise<SlotAvailability[]> {
+    const params = new URLSearchParams({ date });
+    if (resourceId) params.set('resourceId', resourceId);
+    const res = await this.request<{ success: boolean; data: SlotAvailability[] }>(
+      `/api/venues/${venueId}/slots?${params.toString()}`
+    );
     return res.data;
   }
 
   // Bookings
   public async createBooking(data: {
     venueId: string;
+    resourceId?: string;
     sportSlug: string;
     date: string;
     startHour: number;
@@ -330,10 +342,17 @@ class ApiService {
     });
   }
 
-  public async blockSlot(venueId: string, date: string, startHour: number, hours: number = 1, reason: string = 'Walk-in Cash Booking'): Promise<any> {
+  public async blockSlot(
+    venueId: string,
+    date: string,
+    startHour: number,
+    hours: number = 1,
+    reason: string = 'Walk-in Cash Booking',
+    resourceId?: string
+  ): Promise<any> {
     return await this.request(`/api/owner/venues/${venueId}/block-slot`, {
       method: 'POST',
-      body: JSON.stringify({ date, startHour, hours, reason }),
+      body: JSON.stringify({ date, startHour, hours, reason, ...(resourceId ? { resourceId } : {}) }),
     });
   }
 
@@ -344,10 +363,74 @@ class ApiService {
     });
   }
 
-  public async getBlockedSlots(venueId: string, date?: string): Promise<Booking[]> {
-    const query = date ? `?date=${date}` : '';
+  public async getBlockedSlots(venueId: string, date?: string, resourceId?: string): Promise<Booking[]> {
+    const params = new URLSearchParams();
+    if (date) params.set('date', date);
+    if (resourceId) params.set('resourceId', resourceId);
+    const query = params.toString() ? `?${params.toString()}` : '';
     const res = await this.request<{ success: boolean; data: Booking[] }>(`/api/owner/venues/${venueId}/blocked-slots${query}`);
     return res.data;
+  }
+
+  // Owner Multi-Resource CRUD
+  public async getOwnerVenueResources(venueId: string): Promise<VenueResource[]> {
+    const res = await this.request<{ success: boolean; data: VenueResource[] }>(`/api/owner/venues/${venueId}/resources`);
+    return res.data;
+  }
+
+  public async createOwnerResource(
+    venueId: string,
+    data: { name: string; sportSlug?: string; pricePerHour: number; weekendPricePerHour?: number }
+  ): Promise<{ success: boolean; message: string; data: VenueResource }> {
+    return await this.request(`/api/owner/venues/${venueId}/resources`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  public async updateOwnerResource(
+    venueId: string,
+    resourceId: string,
+    updates: Partial<VenueResource>
+  ): Promise<{ success: boolean; message: string; data: VenueResource }> {
+    return await this.request(`/api/owner/venues/${venueId}/resources/${resourceId}`, {
+      method: 'PUT',
+      body: JSON.stringify(updates),
+    });
+  }
+
+  public async toggleOwnerResource(
+    venueId: string,
+    resourceId: string
+  ): Promise<{ success: boolean; message: string; data: VenueResource }> {
+    return await this.request(`/api/owner/venues/${venueId}/resources/${resourceId}/toggle`, {
+      method: 'PUT',
+    });
+  }
+
+  public async setResourceMaintenance(
+    venueId: string,
+    resourceId: string,
+    payload: {
+      enabled?: boolean;
+      reason?: string;
+      date?: string;
+      startHour?: number;
+      endHour?: number;
+      clearWindows?: boolean;
+      removeWindowId?: string;
+    }
+  ): Promise<{ success: boolean; message: string; data: VenueResource }> {
+    return await this.request(`/api/owner/venues/${venueId}/resources/${resourceId}/maintenance`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  public async deleteOwnerResource(venueId: string, resourceId: string): Promise<{ success: boolean; message: string }> {
+    return await this.request(`/api/owner/venues/${venueId}/resources/${resourceId}`, {
+      method: 'DELETE',
+    });
   }
 
   public async getAdminVenues(): Promise<Venue[]> {
@@ -508,29 +591,54 @@ class ApiService {
     }
   }
 
-  public async createPaymentOrder(bookingId: string): Promise<any> {
+  public async createPaymentOrder(bookingId: string, bookingAccessToken?: string): Promise<any> {
     return await this.request('/api/payments/create-order', {
       method: 'POST',
-      body: JSON.stringify({ bookingId }),
+      headers: bookingAccessToken ? { 'X-Booking-Access-Token': bookingAccessToken } : undefined,
+      body: JSON.stringify({ bookingId, bookingAccessToken }),
     });
   }
 
-  public async submitDirectUpiUtr(bookingId: string, utrNumber: string): Promise<{ success: boolean; message: string; data: Booking }> {
+  public async submitDirectUpiUtr(
+    bookingId: string,
+    utrNumber: string,
+    bookingAccessToken?: string
+  ): Promise<{ success: boolean; message: string; data: Booking }> {
     return await this.request('/api/payments/submit-upi', {
       method: 'POST',
-      body: JSON.stringify({ bookingId, utrNumber }),
+      headers: bookingAccessToken ? { 'X-Booking-Access-Token': bookingAccessToken } : undefined,
+      body: JSON.stringify({ bookingId, utrNumber, bookingAccessToken }),
     });
   }
 
   public async verifyPayment(
     bookingId: string,
-    payload: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }
+    payload: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string },
+    bookingAccessToken?: string
   ): Promise<Booking> {
     const res = await this.request<{ success: boolean; data: Booking }>('/api/payments/verify', {
       method: 'POST',
-      body: JSON.stringify({ bookingId, ...payload }),
+      headers: bookingAccessToken ? { 'X-Booking-Access-Token': bookingAccessToken } : undefined,
+      body: JSON.stringify({ bookingId, bookingAccessToken, ...payload }),
     });
     return res.data;
+  }
+
+  public async refundBookingPayment(
+    bookingId: string,
+    confirmManualUpiRefund: boolean = false,
+    options?: { amount?: number; requestId?: string; reference?: string }
+  ): Promise<{ success: boolean; message: string; data: Booking }> {
+    const endpoint = confirmManualUpiRefund ? '/api/payments/refund/confirm-manual' : '/api/payments/refund';
+    return await this.request(endpoint, {
+      method: 'POST',
+      body: JSON.stringify({
+        bookingId,
+        ...(options?.amount !== undefined ? { amount: options.amount } : {}),
+        ...(options?.requestId ? { requestId: options.requestId } : {}),
+        ...(options?.reference ? { reference: options.reference } : {}),
+      }),
+    });
   }
 
   // Reviews

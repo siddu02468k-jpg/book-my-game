@@ -1,3 +1,5 @@
+import { redactSensitiveText } from './validation';
+
 export interface SystemErrorLog {
   id: string;
   timestamp: string;
@@ -24,10 +26,10 @@ class SystemMonitor {
       id: `err_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       timestamp: new Date().toISOString(),
       method,
-      url,
+      url: url ? redactSensitiveText(url) : undefined,
       status,
-      message: error?.message || String(error) || 'Unknown internal error',
-      stack: process.env.NODE_ENV !== 'production' ? error?.stack : undefined
+      message: redactSensitiveText(error?.message || String(error) || 'Unknown internal error'),
+      stack: process.env.NODE_ENV !== 'production' && error?.stack ? redactSensitiveText(error.stack) : undefined
     };
 
     this.errorLogs.unshift(errorEntry);

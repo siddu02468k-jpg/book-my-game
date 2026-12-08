@@ -31,9 +31,11 @@ import {
   UploadCloud,
   Ban,
   MessageSquare,
-  CalendarDays
+  CalendarDays,
+  Wrench,
+  Layers
 } from 'lucide-react';
-import { Venue, Booking, User } from '../types';
+import { Venue, VenueResource, Booking, User } from '../types';
 import { api } from '../services/api';
 import { triggerHaptic } from '../utils/device';
 
@@ -253,6 +255,7 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
 
   // Offline / Walk-in Slot Blocker State
   const [blockVenueId, setBlockVenueId] = useState<string>('');
+  const [blockResourceId, setBlockResourceId] = useState<string>('');
   const [blockDate, setBlockDate] = useState<string>(() => getIstDateStr());
   const [slotMatrix, setSlotMatrix] = useState<any[]>([]);
   const [loadingSlotMatrix, setLoadingSlotMatrix] = useState<boolean>(false);
@@ -261,19 +264,53 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
   const [blockingHour, setBlockingHour] = useState<number | null>(null);
   const [blockReason, setBlockReason] = useState<string>('Walk-in Cash Booking');
 
+  // Multi-Resource Management & Per-Resource Bookings Filter State
+  const [expandedResourcesVenueId, setExpandedResourcesVenueId] = useState<string | null>(null);
+  const [newResourceName, setNewResourceName] = useState<string>('');
+  const [newResourcePrice, setNewResourcePrice] = useState<number>(600);
+  const [newResourceWeekendPrice, setNewResourceWeekendPrice] = useState<string>('');
+  const [newResourceSport, setNewResourceSport] = useState<string>('');
+  const [editingResourceId, setEditingResourceId] = useState<string | null>(null);
+  const [editResName, setEditResName] = useState<string>('');
+  const [editResSport, setEditResSport] = useState<string>('');
+  const [editResPrice, setEditResPrice] = useState<number>(600);
+  const [editResWkPrice, setEditResWkPrice] = useState<string>('');
+  const [maintReasonInput, setMaintReasonInput] = useState<string>('Net / Court Maintenance');
+  const [maintWindowResourceId, setMaintWindowResourceId] = useState<string | null>(null);
+  const [maintWinDate, setMaintWinDate] = useState<string>(() => getIstDateStr());
+  const [maintWinStart, setMaintWinStart] = useState<number>(10);
+  const [maintWinEnd, setMaintWinEnd] = useState<number>(12);
+  const [savingResource, setSavingResource] = useState<boolean>(false);
+
+  const [bookingVenueFilter, setBookingVenueFilter] = useState<string>('all');
+  const [bookingResourceFilter, setBookingResourceFilter] = useState<string>('all');
+
   useEffect(() => {
     if (venues.length > 0 && !blockVenueId) {
       setBlockVenueId(venues[0].id);
     }
   }, [venues, blockVenueId]);
 
-  const loadSlotsForBlocking = async (venueId: string, date: string) => {
+  useEffect(() => {
+    const selectedVenue = venues.find((v) => v.id === blockVenueId);
+    const venueResources = selectedVenue?.resources || [];
+    if (venueResources.length === 0) {
+      setBlockResourceId('');
+      return;
+    }
+    if (!venueResources.some((r) => r.id === blockResourceId)) {
+      const def = venueResources.find((r) => r.isActive && r.status === 'active') || venueResources[0];
+      setBlockResourceId(def?.id || '');
+    }
+  }, [venues, blockVenueId, blockResourceId]);
+
+  const loadSlotsForBlocking = async (venueId: string, date: string, resourceId?: string) => {
     if (!venueId) return;
     try {
       setLoadingSlotMatrix(true);
       const [slotsData, blockedData] = await Promise.all([
-        api.getVenueSlots(venueId, date),
-        api.getBlockedSlots(venueId, date)
+        api.getVenueSlots(venueId, date, resourceId || undefined),
+        api.getBlockedSlots(venueId, date, resourceId || undefined)
       ]);
       setSlotMatrix(slotsData);
       setBlockedBookings(blockedData || []);
@@ -286,18 +323,18 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
 
   useEffect(() => {
     if (blockVenueId) {
-      loadSlotsForBlocking(blockVenueId, blockDate);
+      loadSlotsForBlocking(blockVenueId, blockDate, blockResourceId || undefined);
     }
-  }, [blockVenueId, blockDate]);
+  }, [blockVenueId, blockDate, blockResourceId]);
 
   const handleExecuteBlock = async () => {
     if (!blockVenueId || blockingHour === null) return;
     try {
       triggerHaptic();
-      const res = await api.blockSlot(blockVenueId, blockDate, blockingHour, 1, blockReason);
+      const res = await api.blockSlot(blockVenueId, blockDate, blockingHour, 1, blockReason, blockResourceId || undefined);
       setSlotActionMessage(res.message || 'Slot successfully blocked for offline play!');
       setBlockingHour(null);
-      await loadSlotsForBlocking(blockVenueId, blockDate);
+      await loadSlotsForBlocking(blockVenueId, blockDate, blockResourceId || undefined);
       onRefreshData();
       setTimeout(() => setSlotActionMessage(null), 4000);
     } catch (err: any) {
@@ -311,11 +348,127 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
       triggerHaptic();
       const res = await api.unblockSlot(blockVenueId, bookingId);
       setSlotActionMessage(res.message || 'Slot unblocked successfully!');
-      await loadSlotsForBlocking(blockVenueId, blockDate);
+      await loadSlotsForBlocking(blockVenueId, blockDate, blockResourceId || undefined);
       onRefreshData();
       setTimeout(() => setSlotActionMessage(null), 4000);
     } catch (err: any) {
       alert(err.message || 'Failed to unblock slot');
+    }
+  };
+
+  const handleAddResource = async (venue: Venue) => {
+    if (!newResourceName.trim()) {
+      setError('Please enter a resource name (e.g. Net 2, Court 1, Turf A).');
+      return;
+    }
+    try {
+      setSavingResource(true);
+      setError(null);
+      const res = await api.createOwnerResource(venue.id, {
+        name: newResourceName.trim(),
+        sportSlug: newResourceSport || venue.sports?.[0] || 'cricket',
+        pricePerHour: Number(newResourcePrice) || venue.pricePerHour,
+        weekendPricePerHour: newResourceWeekendPrice.trim() ? Number(newResourceWeekendPrice) : undefined,
+      });
+      triggerHaptic();
+      setNewResourceName('');
+      setNewResourceWeekendPrice('');
+      setOwnerBannerMsg(res.message);
+      onRefreshData();
+      setTimeout(() => setOwnerBannerMsg(null), 4000);
+    } catch (err: any) {
+      setError(err.message || 'Failed to create resource');
+    } finally {
+      setSavingResource(false);
+    }
+  };
+
+  const handleSaveResourceEdit = async (venueId: string, resourceId: string) => {
+    if (!editResName.trim()) return;
+    try {
+      setSavingResource(true);
+      setError(null);
+      const res = await api.updateOwnerResource(venueId, resourceId, {
+        name: editResName.trim(),
+        sportSlug: editResSport || undefined,
+        pricePerHour: Number(editResPrice),
+        weekendPricePerHour: editResWkPrice.trim() ? Number(editResWkPrice) : undefined,
+      });
+      triggerHaptic();
+      setEditingResourceId(null);
+      setOwnerBannerMsg(res.message);
+      onRefreshData();
+      setTimeout(() => setOwnerBannerMsg(null), 4000);
+    } catch (err: any) {
+      setError(err.message || 'Failed to update resource');
+    } finally {
+      setSavingResource(false);
+    }
+  };
+
+  const handleToggleResourceStatus = async (venueId: string, resourceId: string) => {
+    try {
+      setError(null);
+      const res = await api.toggleOwnerResource(venueId, resourceId);
+      triggerHaptic();
+      setOwnerBannerMsg(res.message);
+      onRefreshData();
+      setTimeout(() => setOwnerBannerMsg(null), 4000);
+    } catch (err: any) {
+      setError(err.message || 'Failed to toggle resource');
+    }
+  };
+
+  const handleToggleResourceMaintenance = async (venueId: string, resource: VenueResource) => {
+    const enabling = resource.status !== 'maintenance';
+    try {
+      setError(null);
+      const res = await api.setResourceMaintenance(venueId, resource.id, {
+        enabled: enabling,
+        reason: enabling ? maintReasonInput.trim() || 'Scheduled Maintenance' : undefined,
+      });
+      triggerHaptic();
+      setOwnerBannerMsg(res.message);
+      onRefreshData();
+      setTimeout(() => setOwnerBannerMsg(null), 4000);
+    } catch (err: any) {
+      setError(err.message || 'Failed to update maintenance state');
+    }
+  };
+
+  const handleAddMaintenanceWindow = async (venueId: string, resourceId: string) => {
+    try {
+      setError(null);
+      setSavingResource(true);
+      const res = await api.setResourceMaintenance(venueId, resourceId, {
+        date: maintWinDate,
+        startHour: Number(maintWinStart),
+        endHour: Number(maintWinEnd),
+        reason: maintReasonInput.trim() || 'Scheduled Maintenance Window',
+      });
+      triggerHaptic();
+      setMaintWindowResourceId(null);
+      setOwnerBannerMsg(res.message);
+      onRefreshData();
+      setTimeout(() => setOwnerBannerMsg(null), 4000);
+    } catch (err: any) {
+      setError(err.message || 'Failed to add maintenance window');
+    } finally {
+      setSavingResource(false);
+    }
+  };
+
+  const handleDeleteResource = async (venueId: string, resource: VenueResource) => {
+    if (!window.confirm(`Delete resource "${resource.name}"?`)) return;
+    try {
+      setError(null);
+      const res = await api.deleteOwnerResource(venueId, resource.id);
+      triggerHaptic();
+      setOwnerBannerMsg(res.message);
+      onRefreshData();
+      setTimeout(() => setOwnerBannerMsg(null), 4000);
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete resource');
     }
   };
 
@@ -833,6 +986,24 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
 
                       <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
                         <button
+                          onClick={() => {
+                            if (expandedResourcesVenueId === venue.id) {
+                              setExpandedResourcesVenueId(null);
+                            } else {
+                              setExpandedResourcesVenueId(venue.id);
+                              setNewResourcePrice(venue.pricePerHour);
+                              setNewResourceWeekendPrice(
+                                venue.weekendPricePerHour ? String(venue.weekendPricePerHour) : ''
+                              );
+                              setNewResourceSport(venue.sports?.[0] || 'cricket');
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#16201b] text-emerald-300 border border-emerald-500/30 hover:border-emerald-400 transition flex items-center space-x-1"
+                        >
+                          <Layers className="w-3 h-3" />
+                          <span>Courts / Nets ({venue.resources?.length || 1})</span>
+                        </button>
+                        <button
                           onClick={() => handleOpenEditVenue(venue)}
                           className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#16201b] text-slate-200 border border-[#1e2923] hover:border-sport-500/40 transition flex items-center space-x-1"
                         >
@@ -914,6 +1085,294 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                       </div>
                     </div>
 
+                    {/* Multi-Resource Manager Panel (Courts / Nets / Turfs) */}
+                    {expandedResourcesVenueId === venue.id && (
+                      <div className="p-3.5 rounded-2xl bg-[#0a0f0d] border border-emerald-500/30 space-y-3 mt-2">
+                        <div className="flex items-center justify-between flex-wrap gap-2">
+                          <div>
+                            <h5 className="text-xs font-black text-white uppercase tracking-tight flex items-center space-x-1.5">
+                              <Layers className="w-3.5 h-3.5 text-sport-400" />
+                              <span>Manage Bookable Resources — {venue.name}</span>
+                            </h5>
+                            <p className="text-[10px] text-slate-400">
+                              Each net, court, or turf has independent slot availability, pricing, and maintenance state.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          {(venue.resources || []).map((resItem) => {
+                            const isEditing = editingResourceId === resItem.id;
+                            const isMaint = resItem.status === 'maintenance';
+                            const isDisabled = resItem.status === 'disabled' || (!resItem.isActive && !isMaint);
+
+                            return (
+                              <div
+                                key={resItem.id}
+                                className="p-3 rounded-xl bg-[#111815] border border-[#1e2923] space-y-2"
+                              >
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                  {isEditing ? (
+                                    <div className="flex flex-wrap items-center gap-2 flex-1">
+                                      <input
+                                        type="text"
+                                        value={editResName}
+                                        onChange={(e) => setEditResName(e.target.value)}
+                                        placeholder="Resource Name"
+                                        className="px-2.5 py-1 rounded-lg bg-[#0a0f0d] border border-sport-500 text-xs text-white"
+                                      />
+                                      <select
+                                        value={editResSport}
+                                        onChange={(e) => setEditResSport(e.target.value)}
+                                        className="px-2.5 py-1 rounded-lg bg-[#0a0f0d] border border-[#1e2923] text-xs text-sport-300 capitalize"
+                                      >
+                                        {(venue.sports || ['cricket']).map((sp) => (
+                                          <option key={sp} value={sp}>{sp}</option>
+                                        ))}
+                                      </select>
+                                      <input
+                                        type="number"
+                                        value={editResPrice}
+                                        onChange={(e) => setEditResPrice(Number(e.target.value))}
+                                        placeholder="₹/hr"
+                                        className="w-24 px-2.5 py-1 rounded-lg bg-[#0a0f0d] border border-[#1e2923] text-xs text-white"
+                                      />
+                                      <input
+                                        type="number"
+                                        value={editResWkPrice}
+                                        onChange={(e) => setEditResWkPrice(e.target.value)}
+                                        placeholder="Weekend ₹"
+                                        className="w-24 px-2.5 py-1 rounded-lg bg-[#0a0f0d] border border-[#1e2923] text-xs text-white"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={savingResource}
+                                        onClick={() => handleSaveResourceEdit(venue.id, resItem.id)}
+                                        className="px-2.5 py-1 rounded-lg bg-sport-500 text-black font-bold text-[11px]"
+                                      >
+                                        Save
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingResourceId(null)}
+                                        className="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 text-[11px]"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <div>
+                                      <div className="flex items-center space-x-2">
+                                        <span className="text-xs font-black text-white">{resItem.name}</span>
+                                        <span
+                                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
+                                            isMaint
+                                              ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                                              : isDisabled
+                                              ? 'bg-slate-800 text-slate-400'
+                                              : 'bg-sport-500/15 text-sport-400 border border-sport-500/30'
+                                          }`}
+                                        >
+                                          {isMaint ? 'Maintenance' : isDisabled ? 'Disabled' : 'Active'}
+                                        </span>
+                                        {resItem.sportSlug && (
+                                          <span className="text-[10px] text-slate-400 capitalize">({resItem.sportSlug})</span>
+                                        )}
+                                      </div>
+                                      <div className="text-[11px] text-slate-400 mt-0.5">
+                                        Weekday: <strong className="text-white">₹{resItem.pricePerHour}/hr</strong>
+                                        {resItem.weekendPricePerHour ? (
+                                          <> • Weekend: <strong className="text-sport-400">₹{resItem.weekendPricePerHour}/hr</strong></>
+                                        ) : null}
+                                        {isMaint && resItem.maintenanceReason && (
+                                          <span className="text-amber-300 ml-2">• {resItem.maintenanceReason}</span>
+                                        )}
+                                      </div>
+                                      {Array.isArray(resItem.maintenanceWindows) && resItem.maintenanceWindows.length > 0 && (
+                                        <div className="flex flex-wrap gap-1 mt-1">
+                                          {resItem.maintenanceWindows.map((mw) => (
+                                            <span
+                                              key={mw.id}
+                                              className="inline-flex items-center space-x-1 text-[10px] px-2 py-0.5 rounded bg-amber-950/50 border border-amber-800/50 text-amber-300"
+                                            >
+                                              <span>
+                                                Maint: {mw.date} ({mw.startHour}:00–{mw.endHour}:00)
+                                              </span>
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  api
+                                                    .setResourceMaintenance(venue.id, resItem.id, { removeWindowId: mw.id })
+                                                    .then(() => onRefreshData())
+                                                }
+                                                className="text-rose-400 hover:text-rose-200 ml-1"
+                                                title="Remove Maintenance Window"
+                                              >
+                                                ×
+                                              </button>
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {!isEditing && (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingResourceId(resItem.id);
+                                          setEditResName(resItem.name);
+                                          setEditResSport(resItem.sportSlug || venue.sports?.[0] || 'cricket');
+                                          setEditResPrice(resItem.pricePerHour);
+                                          setEditResWkPrice(resItem.weekendPricePerHour ? String(resItem.weekendPricePerHour) : '');
+                                        }}
+                                        className="px-2 py-1 rounded-lg bg-[#16201b] text-slate-300 border border-[#1e2923] hover:border-sport-500/40 text-[10px] font-bold"
+                                      >
+                                        Edit
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleToggleResourceStatus(venue.id, resItem.id)}
+                                        className={`px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                                          resItem.isActive && resItem.status === 'active'
+                                            ? 'bg-rose-950/40 text-rose-300 border-rose-800/50'
+                                            : 'bg-sport-500 text-black border-sport-400'
+                                        }`}
+                                      >
+                                        {resItem.isActive && resItem.status === 'active' ? 'Disable' : 'Enable'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleToggleResourceMaintenance(venue.id, resItem)}
+                                        className={`px-2 py-1 rounded-lg text-[10px] font-bold border flex items-center space-x-1 ${
+                                          isMaint
+                                            ? 'bg-emerald-500 text-black border-emerald-400'
+                                            : 'bg-amber-950/40 text-amber-300 border-amber-700/50'
+                                        }`}
+                                      >
+                                        <Wrench className="w-2.5 h-2.5" />
+                                        <span>{isMaint ? 'End Maint.' : 'Maintenance'}</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setMaintWindowResourceId(maintWindowResourceId === resItem.id ? null : resItem.id)
+                                        }
+                                        className="px-2 py-1 rounded-lg bg-[#16201b] text-amber-300 border border-amber-700/40 text-[10px] font-bold"
+                                      >
+                                        + Maint. Slot
+                                      </button>
+                                      {(venue.resources?.length || 0) > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDeleteResource(venue.id, resItem)}
+                                          className="p-1 rounded-lg bg-rose-950/30 text-rose-400 border border-rose-900/40"
+                                          title="Delete Resource"
+                                        >
+                                          <Trash2 className="w-3 h-3" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+
+                                {maintWindowResourceId === resItem.id && (
+                                  <div className="pt-2 border-t border-[#1e2923] flex flex-wrap items-center gap-2 text-[11px]">
+                                    <input
+                                      type="date"
+                                      value={maintWinDate}
+                                      min={getIstDateStr()}
+                                      onChange={(e) => setMaintWinDate(e.target.value)}
+                                      className="px-2 py-1 rounded-lg bg-[#0a0f0d] border border-[#1e2923] text-white"
+                                    />
+                                    <input
+                                      type="number"
+                                      min={venue.openHour}
+                                      max={venue.closeHour - 1}
+                                      value={maintWinStart}
+                                      onChange={(e) => setMaintWinStart(Number(e.target.value))}
+                                      className="w-16 px-2 py-1 rounded-lg bg-[#0a0f0d] border border-[#1e2923] text-white"
+                                      title="Start Hour"
+                                    />
+                                    <span className="text-slate-400">to</span>
+                                    <input
+                                      type="number"
+                                      min={venue.openHour + 1}
+                                      max={venue.closeHour}
+                                      value={maintWinEnd}
+                                      onChange={(e) => setMaintWinEnd(Number(e.target.value))}
+                                      className="w-16 px-2 py-1 rounded-lg bg-[#0a0f0d] border border-[#1e2923] text-white"
+                                      title="End Hour"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={maintReasonInput}
+                                      onChange={(e) => setMaintReasonInput(e.target.value)}
+                                      placeholder="Reason"
+                                      className="flex-1 min-w-[140px] px-2 py-1 rounded-lg bg-[#0a0f0d] border border-[#1e2923] text-white"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={savingResource}
+                                      onClick={() => handleAddMaintenanceWindow(venue.id, resItem.id)}
+                                      className="px-2.5 py-1 rounded-lg bg-amber-500 text-black font-bold"
+                                    >
+                                      Block Maintenance Hours
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Add New Resource Form */}
+                        <div className="pt-2 border-t border-[#1e2923] grid grid-cols-1 sm:grid-cols-6 gap-2 items-center">
+                          <input
+                            type="text"
+                            value={newResourceName}
+                            onChange={(e) => setNewResourceName(e.target.value)}
+                            placeholder="New e.g. Net 2 / Court 2"
+                            className="sm:col-span-2 px-3 py-1.5 rounded-xl bg-[#111815] border border-[#1e2923] text-xs text-white"
+                          />
+                          <select
+                            value={newResourceSport || venue.sports?.[0] || 'cricket'}
+                            onChange={(e) => setNewResourceSport(e.target.value)}
+                            className="px-3 py-1.5 rounded-xl bg-[#111815] border border-[#1e2923] text-xs text-sport-300 capitalize"
+                          >
+                            {(venue.sports || ['cricket']).map((sp) => (
+                              <option key={sp} value={sp}>{sp}</option>
+                            ))}
+                          </select>
+                          <input
+                            type="number"
+                            value={newResourcePrice}
+                            onChange={(e) => setNewResourcePrice(Number(e.target.value))}
+                            placeholder="Weekday ₹/hr"
+                            className="px-3 py-1.5 rounded-xl bg-[#111815] border border-[#1e2923] text-xs text-white"
+                          />
+                          <input
+                            type="number"
+                            value={newResourceWeekendPrice}
+                            onChange={(e) => setNewResourceWeekendPrice(e.target.value)}
+                            placeholder="Weekend ₹ (opt)"
+                            className="px-3 py-1.5 rounded-xl bg-[#111815] border border-[#1e2923] text-xs text-white"
+                          />
+                          <button
+                            type="button"
+                            disabled={savingResource}
+                            onClick={() => handleAddResource(venue)}
+                            className="px-3 py-1.5 rounded-xl bg-sport-500 hover:bg-sport-400 text-black font-extrabold text-xs flex items-center justify-center space-x-1"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Add Resource</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                   </div>
                   );
                 })}
@@ -988,7 +1447,7 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                 </div>
               </div>
 
-              {/* Venue & Date Pickers */}
+              {/* Venue, Resource & Date Pickers */}
               <div className="flex flex-wrap items-center gap-2">
                 {venues.length > 1 && (
                   <select
@@ -998,6 +1457,17 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                   >
                     {venues.map((v) => (
                       <option key={v.id} value={v.id}>{v.name}</option>
+                    ))}
+                  </select>
+                )}
+                {((venues.find((v) => v.id === blockVenueId)?.resources?.length || 0) > 0) && (
+                  <select
+                    value={blockResourceId}
+                    onChange={(e) => setBlockResourceId(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-xl bg-[#0a0f0d] border border-[#1e2923] text-xs text-sport-300 font-bold focus:outline-none focus:border-sport-500"
+                  >
+                    {(venues.find((v) => v.id === blockVenueId)?.resources || []).map((r) => (
+                      <option key={r.id} value={r.id}>{r.name}</option>
                     ))}
                   </select>
                 )}
@@ -1140,19 +1610,60 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
             </div>
           )}
 
-          {/* Customer Reservations Table */}
+          {/* Customer Reservations Table (Filterable Per Venue & Per Resource) */}
           <div className="bg-[#111815] border border-[#1e2923] rounded-2xl p-5 space-y-4">
-            <h3 className="text-sm font-black text-white uppercase tracking-tight">Customer Reservations</h3>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h3 className="text-sm font-black text-white uppercase tracking-tight">Customer Reservations</h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={bookingVenueFilter}
+                  onChange={(e) => {
+                    setBookingVenueFilter(e.target.value);
+                    setBookingResourceFilter('all');
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl bg-[#0a0f0d] border border-[#1e2923] text-xs text-white focus:outline-none focus:border-sport-500"
+                >
+                  <option value="all">All Venues</option>
+                  {venues.map((v) => (
+                    <option key={v.id} value={v.id}>{v.name}</option>
+                  ))}
+                </select>
+                <select
+                  value={bookingResourceFilter}
+                  onChange={(e) => setBookingResourceFilter(e.target.value)}
+                  className="px-2.5 py-1.5 rounded-xl bg-[#0a0f0d] border border-[#1e2923] text-xs text-sport-300 focus:outline-none focus:border-sport-500"
+                >
+                  <option value="all">All Courts / Nets</option>
+                  {(bookingVenueFilter === 'all'
+                    ? venues.flatMap((v) =>
+                        (v.resources || []).map((r) => ({ ...r, label: `${v.name} — ${r.name}` }))
+                      )
+                    : (venues.find((v) => v.id === bookingVenueFilter)?.resources || []).map((r) => ({
+                        ...r,
+                        label: r.name,
+                      }))
+                  ).map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
 
-            {bookings.length === 0 ? (
-              <p className="text-xs text-slate-500 py-4 text-center">No customer bookings received yet.</p>
+            {bookings.filter(
+              (b) =>
+                (bookingVenueFilter === 'all' || b.venueId === bookingVenueFilter) &&
+                (bookingResourceFilter === 'all' || b.resourceId === bookingResourceFilter)
+            ).length === 0 ? (
+              <p className="text-xs text-slate-500 py-4 text-center">No customer bookings match the selected filter.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-[#1e2923] text-slate-500 uppercase text-[10px]">
                       <th className="py-2.5">When & Slot</th>
-                      <th className="py-2.5">Venue</th>
+                      <th className="py-2.5">Venue & Resource</th>
                       <th className="py-2.5">Player Info</th>
                       <th className="py-2.5">Customer Paid</th>
                       <th className="py-2.5">Turf Fee (100%)</th>
@@ -1162,7 +1673,13 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#1e2923]">
-                    {bookings.map((b) => {
+                    {bookings
+                      .filter(
+                        (b) =>
+                          (bookingVenueFilter === 'all' || b.venueId === bookingVenueFilter) &&
+                          (bookingResourceFilter === 'all' || b.resourceId === bookingResourceFilter)
+                      )
+                      .map((b) => {
                       const turfCut = b.turfEarnings || b.baseAmount || Math.round(b.amount / 1.05);
                       const platformCut = b.platformCommission || (b.amount - turfCut);
 
@@ -1172,7 +1689,12 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                             <span className="font-bold text-white block">{b.date}</span>
                             <span className="text-[11px] text-sport-400">{b.startHour}:00 - {b.endHour}:00</span>
                           </td>
-                          <td className="py-3 font-medium text-slate-300">{b.venueName}</td>
+                          <td className="py-3 font-medium text-slate-300">
+                            <span className="block">{b.venueName}</span>
+                            <span className="text-[10px] font-bold text-sport-300">
+                              {b.resourceName || 'Main Court / Turf'}
+                            </span>
+                          </td>
                           <td className="py-3">
                             <span className="text-white block font-medium">{b.playerName}</span>
                             <div className="flex items-center space-x-1.5 mt-0.5">

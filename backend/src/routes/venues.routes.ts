@@ -3,6 +3,7 @@ import {
   getVenues,
   getVenueBySlug,
   getVenueSlots,
+  getVenueResources,
   getSports,
   getAreas,
   addVenueReview
@@ -14,6 +15,7 @@ const router = Router();
 router.get('/', getVenues);
 router.get('/sports/list', getSports);
 router.get('/areas/list', getAreas);
+router.get('/:id/resources', optionalAuthenticateToken, getVenueResources);
 router.get('/:id/slots', optionalAuthenticateToken, getVenueSlots);
 router.get('/:slug', getVenueBySlug);
 

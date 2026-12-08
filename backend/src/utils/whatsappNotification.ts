@@ -18,7 +18,7 @@ export function generateOwnerWhatsAppAlert(booking: Booking, venue: Venue): What
   const message = 
 `⚡ *BOOK MY GAME — NEW COURT RESERVATION* ⚡
 ━━━━━━━━━━━━━━━━━━━━
-🏟️ *Venue:* ${venue.name}
+🏟️ *Venue:* ${venue.name}${booking.resourceName ? `\n🏏 *Court / Resource:* ${booking.resourceName}` : ''}
 📍 *Area:* ${venue.area}, Kurnool
 📅 *Date:* ${booking.date}
 ⏰ *Time:* ${booking.startHour}:00 - ${booking.endHour}:00 (${booking.hours} hr)

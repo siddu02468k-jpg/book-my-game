@@ -81,7 +81,35 @@ export interface Venue {
   unpaidCommission?: number;
   commissionThreshold?: number;
   isCommissionBlocked?: boolean;
+  resources?: VenueResource[];
   reviews?: Review[];
+}
+
+export type ResourceStatus = 'active' | 'disabled' | 'maintenance';
+
+export interface MaintenanceWindow {
+  id: string;
+  date: string;
+  startHour: number;
+  endHour: number;
+  reason?: string;
+  createdAt: string;
+}
+
+export interface VenueResource {
+  id: string;
+  venueId: string;
+  name: string;
+  sportSlug?: string;
+  pricePerHour: number;
+  weekendPricePerHour?: number;
+  isActive: boolean;
+  status: ResourceStatus;
+  maintenanceReason?: string;
+  maintenanceWindows?: MaintenanceWindow[];
+  isDefault?: boolean;
+  createdAt: string;
+  updatedAt?: string;
 }
 
 export interface SlotAvailability {
@@ -90,6 +118,10 @@ export interface SlotAvailability {
   price: number;
   isBooked: boolean;
   isPast: boolean;
+  isPendingHold?: boolean;
+  isMaintenance?: boolean;
+  isDisabled?: boolean;
+  resourceId?: string;
 }
 
 export interface Booking {
@@ -100,6 +132,8 @@ export interface Booking {
   venueId: string;
   venueName: string;
   venueArea: string;
+  resourceId?: string;
+  resourceName?: string;
   sportSlug: string;
   sportName: string;
   date: string;
@@ -118,7 +152,14 @@ export interface Booking {
   paymentMethod: 'pay_at_venue' | 'upi' | 'razorpay';
   holdExpiresAt?: string;
   utrReference?: string;
+  guestAccessToken?: string;
+  razorpayRefundId?: string;
   refundStatus?: string;
+  refundAmount?: number;
+  refundedAt?: string;
+  commissionReversed?: number;
+  requiresAdminResolution?: boolean;
+  resolutionNote?: string;
   notes?: string;
   createdAt: string;
   venueOwnerUpiId?: string;

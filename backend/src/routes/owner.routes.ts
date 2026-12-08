@@ -19,6 +19,12 @@ import {
   blockVenueSlot,
   unblockVenueSlot,
   getBlockedVenueSlots,
+  getOwnerVenueResources,
+  createOwnerResource,
+  updateOwnerResource,
+  toggleOwnerResource,
+  setResourceMaintenance,
+  deleteOwnerResource,
   getAdminVenues,
   verifyVenueByAdmin
 } from '../controllers/owner.controller';
@@ -43,6 +49,12 @@ router.post('/venues/:id/settle-commission', requireOwnerOrAdmin, settleCommissi
 router.post('/venues/:id/block-slot', requireOwnerOrAdmin, blockVenueSlot);
 router.post('/venues/:id/unblock-slot', requireOwnerOrAdmin, unblockVenueSlot);
 router.get('/venues/:id/blocked-slots', requireOwnerOrAdmin, getBlockedVenueSlots);
+router.get('/venues/:id/resources', requireOwnerOrAdmin, getOwnerVenueResources);
+router.post('/venues/:id/resources', requireOwnerOrAdmin, createOwnerResource);
+router.put('/venues/:id/resources/:resourceId', requireOwnerOrAdmin, updateOwnerResource);
+router.put('/venues/:id/resources/:resourceId/toggle', requireOwnerOrAdmin, toggleOwnerResource);
+router.put('/venues/:id/resources/:resourceId/maintenance', requireOwnerOrAdmin, setResourceMaintenance);
+router.delete('/venues/:id/resources/:resourceId', requireOwnerOrAdmin, deleteOwnerResource);
 router.get('/bookings', requireOwnerOrAdmin, getOwnerBookings);
 router.put('/bookings/:id/status', requireOwnerOrAdmin, updateBookingStatus);
 router.put('/bookings/:id/confirm-payment', requireOwnerOrAdmin, confirmOwnerUpiPayment);
