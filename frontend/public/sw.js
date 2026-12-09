@@ -1,7 +1,8 @@
 // Book My Game — Progressive Web App Service Worker
-const CACHE_NAME = 'bmg-shell-v3';
+const CACHE_NAME = 'bmg-shell-v4';
 const ASSETS_TO_CACHE = [
-  '/favicon.svg',
+  '/icon-192.png',
+  '/logo-mark.png',
   '/manifest.json'
 ];
 

@@ -19,17 +19,17 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onFinish }) => {
     setIsExiting(true);
     const doneTimer = window.setTimeout(() => {
       onFinish();
-    }, 450);
+    }, 500);
     timersRef.current.push(doneTimer);
   };
 
   useEffect(() => {
-    // Safety cap: if animation takes too long or fails offline, never block the app
+    // Safety fallback so slow/offline environments never block entry into the app
     const fallbackTimer = window.setTimeout(() => {
       if (!loadedRef.current) {
         triggerExit();
       }
-    }, 9000);
+    }, 5500);
     timersRef.current.push(fallbackTimer);
 
     return () => {
@@ -42,40 +42,98 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onFinish }) => {
     loadedRef.current = true;
     setIsLoaded(true);
 
-    // Total reveal duration is 5.8s (145 frames @ 25fps); fade out smoothly at final lockup
+    // Full-screen intro reveal runs for 4.2s, then fades cleanly into the venue pitch
     const exitTimer = window.setTimeout(() => {
       triggerExit();
-    }, 5800);
+    }, 4200);
     timersRef.current.push(exitTimer);
   };
 
   return (
     <div
-      className={`fixed inset-0 z-[9999] bg-[#050a07] flex flex-col items-center justify-center overflow-hidden select-none transition-all duration-500 ${
+      className={`fixed inset-0 w-screen h-[100dvh] z-[9999] bg-[#020503] flex flex-col items-center justify-center overflow-hidden select-none transition-all duration-500 ${
         isExiting ? 'opacity-0 scale-105 pointer-events-none' : 'opacity-100 scale-100'
       }`}
     >
-      {/* Subtle ambient stadium glow so ultrawide cinema frame blends seamlessly */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[90vw] max-w-4xl h-64 bg-sport-500/10 rounded-full blur-[120px] pointer-events-none" />
+      {/* Full-Screen Edge-to-Edge Stadium & Neon Slash Backdrop */}
+      <img
+        src={`/splash-bg.jpg?v=${playNonce}`}
+        alt=""
+        aria-hidden="true"
+        onLoad={handleAnimationLoaded}
+        onError={() => triggerExit()}
+        className={`absolute inset-0 w-full h-full object-cover pointer-events-none ${
+          isLoaded ? 'animate-splash-bg' : 'opacity-0'
+        }`}
+      />
 
-      {/* Ground-to-Logo Stadium Reveal Animation */}
-      <div className="relative z-10 w-full max-w-5xl px-0 sm:px-6 flex items-center justify-center">
-        <img
-          src={`/book-my-game-reveal.webp?v=${playNonce}`}
-          alt="Book My Game Stadium Logo Reveal"
-          onLoad={handleAnimationLoaded}
-          onError={() => triggerExit()}
-          className={`w-full max-h-[82vh] object-contain transition-opacity duration-300 ${
-            isLoaded ? 'opacity-100' : 'opacity-0'
+      {/* Full-Screen Radial Spotlight Blending Backdrop cleanly on Any Aspect Ratio */}
+      <div
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 48%, rgba(4, 16, 8, 0.15) 0%, rgba(2, 6, 3, 0.45) 60%, rgba(1, 3, 2, 0.85) 100%)',
+        }}
+      />
+
+      {/* Full-Screen Sweeping Stadium Emerald Light Streak */}
+      <div className="absolute inset-0 pointer-events-none overflow-hidden">
+        <div
+          className={`w-[55vw] h-[160vh] -top-[30vh] absolute bg-gradient-to-r from-transparent via-emerald-400/20 to-transparent blur-xl ${
+            isLoaded ? 'animate-splash-streak' : 'opacity-0'
           }`}
         />
+      </div>
+
+      {/* Expanding Emerald Energy Shockwaves */}
+      {isLoaded && (
+        <>
+          <div className="absolute top-1/2 left-1/2 w-[52vmin] h-[52vmin] rounded-full border-2 border-emerald-400/50 blur-[1px] pointer-events-none animate-splash-shockwave" />
+          <div className="absolute top-1/2 left-1/2 w-[52vmin] h-[52vmin] rounded-full border border-sport-400/35 pointer-events-none animate-splash-shockwave-delayed" />
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[78vmin] h-[78vmin] rounded-full bg-emerald-500/15 blur-[95px] pointer-events-none" />
+        </>
+      )}
+
+      {/* Center Hero Logo Lockup with Metallic Sheen Sweep */}
+      <div
+        className={`relative z-10 flex flex-col items-center justify-center px-6 ${
+          isLoaded ? 'animate-splash-emblem' : 'opacity-0'
+        }`}
+      >
+        <div
+          className="relative w-[78vmin] h-[78vmin] max-w-[520px] max-h-[520px] min-w-[250px] min-h-[250px] flex items-center justify-center overflow-hidden"
+          style={{
+            WebkitMaskImage: 'radial-gradient(closest-side, rgba(0,0,0,1) 64%, rgba(0,0,0,0.45) 84%, rgba(0,0,0,0) 99%)',
+            maskImage: 'radial-gradient(closest-side, rgba(0,0,0,1) 64%, rgba(0,0,0,0.45) 84%, rgba(0,0,0,0) 99%)',
+          }}
+        >
+          <img
+            src={`/logo-mark.png?v=${playNonce}`}
+            alt="Book My Game — Book Play Enjoy"
+            className="w-full h-full object-contain drop-shadow-[0_0_28px_rgba(34,197,94,0.45)]"
+          />
+
+          {/* Metallic Light Glare Sweeping Across the Shield */}
+          <div
+            className={`absolute -inset-y-12 w-24 bg-gradient-to-r from-transparent via-white/30 to-transparent blur-md pointer-events-none ${
+              isLoaded ? 'animate-splash-sheen' : 'opacity-0'
+            }`}
+          />
+        </div>
+
+        {/* Bottom Progress Horizon Bar */}
+        <div className="mt-4 w-48 sm:w-64 h-1 rounded-full bg-white/10 overflow-hidden backdrop-blur-sm">
+          {isLoaded && (
+            <div className="h-full w-full rounded-full bg-gradient-to-r from-emerald-500 via-green-400 to-emerald-300 shadow-[0_0_12px_rgba(34,197,94,0.9)] animate-splash-bar" />
+          )}
+        </div>
       </div>
 
       {/* Top Right Skip Button */}
       <button
         type="button"
         onClick={triggerExit}
-        className="absolute top-5 right-5 z-30 flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white text-xs font-bold transition backdrop-blur-md border border-white/10 cursor-pointer"
+        className="absolute top-[max(1.25rem,env(safe-area-inset-top))] right-[max(1.25rem,env(safe-area-inset-right))] z-30 flex items-center gap-1 px-4 py-2 rounded-full bg-black/45 hover:bg-emerald-500/20 text-slate-200 hover:text-white text-xs font-bold transition backdrop-blur-md border border-emerald-500/30 cursor-pointer shadow-lg"
       >
         <span>Skip</span>
         <ChevronRight className="w-3.5 h-3.5" />
