@@ -152,6 +152,14 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
                           </span>
                         </>
                       )}
+                      <span>•</span>
+                      <span className={`px-2 py-0.5 rounded-md border font-bold text-[10px] ${
+                        booking.withLights
+                          ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                          : 'bg-slate-800/70 border-slate-700 text-slate-300'
+                      }`}>
+                        {booking.withLights ? 'With Lights' : 'No Lights'}
+                      </span>
                     </div>
                   </div>
 

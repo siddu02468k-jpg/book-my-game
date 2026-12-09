@@ -167,7 +167,7 @@ export interface IBookMyGameStore {
 
   // Slots & Bookings
   expireStaleHolds(persist?: boolean): Promise<number>;
-  getVenueSlots(venueId: string, date: string, resourceId?: string): Promise<SlotAvailability[]>;
+  getVenueSlots(venueId: string, date: string, resourceId?: string, withLights?: boolean): Promise<SlotAvailability[]>;
   createBookingAtomic(
     venueId: string,
     bookingBuilder: (venue: Venue, resource: VenueResource) => Booking,

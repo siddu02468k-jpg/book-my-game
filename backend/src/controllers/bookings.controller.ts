@@ -10,6 +10,7 @@ import {
   isValidDateString,
   istSlotToEpochMs,
   normalizeIndianPhone,
+  resolveSlotHourlyRate,
   roundCurrency,
   sanitizeBookingForResponse,
 } from '../utils/validation';
@@ -32,6 +33,7 @@ export const createBooking = async (
       playerName,
       playerPhone,
       playersCount: rawPlayersCount = 2,
+      withLights: rawWithLights = false,
       paymentMethod: rawPaymentMethod = 'pay_at_venue',
       notes,
     } = req.body;
@@ -116,17 +118,13 @@ export const createBooking = async (
     }
 
     const cleanResourceId = rawResourceId ? String(rawResourceId).trim() : undefined;
+    const withLights = rawWithLights === true || rawWithLights === 'true';
 
     const atomicResult = await store.createBookingAtomic(
       venueCheck.id,
       (venue, resource) => {
         const endHour = startHour + hours;
-        const checkDate = new Date(`${date}T12:00:00Z`);
-        const dayOfWeek = checkDate.getUTCDay();
-        const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
-        const baseHourlyRate = resource.pricePerHour || venue.pricePerHour;
-        const weekendHourlyRate = resource.weekendPricePerHour ?? venue.weekendPricePerHour;
-        const hourlyRate = isWeekend && weekendHourlyRate ? weekendHourlyRate : baseHourlyRate;
+        const { hourlyRate } = resolveSlotHourlyRate({ venue, resource, date, withLights });
         const baseAmount = roundCurrency(hourlyRate * hours);
         const commissionRate = venue.commissionRate || 0.05;
         const platformCommission = Math.round(baseAmount * commissionRate);
@@ -159,6 +157,7 @@ export const createBooking = async (
           playerName: cleanName,
           playerPhone: normalizedPhone,
           playersCount,
+          withLights,
           baseAmount,
           platformCommission,
           amount: totalAmount,

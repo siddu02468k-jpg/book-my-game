@@ -3723,6 +3723,204 @@ async function runTests() {
       assert.strictEqual(badmBk.body.data.platformCommission, 25);
       assert.strictEqual(badmBk.body.data.amount, 525);
     });
+
+    // =====================================================
+    // LP1 - LP4: WITH LIGHTS & WITHOUT LIGHTS (WEEKDAY + WEEKEND) PRICING TESTS
+    // =====================================================
+    const lightsResCreate = await apiReq(`/api/owner/venues/${mrVenueId}/resources`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${owner1Token}` },
+      body: {
+        name: 'Lights Turf Pro',
+        sportSlug: 'football',
+        pricePerHour: 800,
+        weekendPricePerHour: 1000,
+        withLightsPricePerHour: 1100,
+        weekendWithLightsPricePerHour: 1300,
+      },
+    });
+    assert.strictEqual(lightsResCreate.status, 201);
+    const lightsTurf = lightsResCreate.body.data;
+    assert.strictEqual(lightsTurf.withLightsPricePerHour, 1100);
+    assert.strictEqual(lightsTurf.weekendWithLightsPricePerHour, 1300);
+
+    let lpWeekday = getFutureIstDate(16);
+    while ([0, 6].includes(new Date(`${lpWeekday}T12:00:00Z`).getUTCDay())) {
+      lpWeekday = getFutureIstDate(17);
+    }
+    let lpWeekend = getFutureIstDate(16);
+    for (let d = 16; d < 25; d++) {
+      const candidate = getFutureIstDate(d);
+      if ([0, 6].includes(new Date(`${candidate}T12:00:00Z`).getUTCDay())) {
+        lpWeekend = candidate;
+        break;
+      }
+    }
+
+    await testCase('LP1: Slot availability returns distinct weekday/weekend prices with and without lights', async () => {
+      const wdNoLights = await apiReq(
+        `/api/venues/${mrVenueId}/slots?date=${lpWeekday}&resourceId=${lightsTurf.id}&withLights=false`
+      );
+      const wdLights = await apiReq(
+        `/api/venues/${mrVenueId}/slots?date=${lpWeekday}&resourceId=${lightsTurf.id}&withLights=true`
+      );
+      const wkNoLights = await apiReq(
+        `/api/venues/${mrVenueId}/slots?date=${lpWeekend}&resourceId=${lightsTurf.id}&withLights=false`
+      );
+      const wkLights = await apiReq(
+        `/api/venues/${mrVenueId}/slots?date=${lpWeekend}&resourceId=${lightsTurf.id}&withLights=true`
+      );
+
+      assert.strictEqual(wdNoLights.body.data[0].price, 800);
+      assert.strictEqual(wdNoLights.body.data[0].withoutLightsPrice, 800);
+      assert.strictEqual(wdNoLights.body.data[0].withLightsPrice, 1100);
+      assert.strictEqual(wdLights.body.data[0].price, 1100);
+
+      assert.strictEqual(wkNoLights.body.data[0].price, 1000);
+      assert.strictEqual(wkNoLights.body.data[0].withoutLightsPrice, 1000);
+      assert.strictEqual(wkNoLights.body.data[0].withLightsPrice, 1300);
+      assert.strictEqual(wkLights.body.data[0].price, 1300);
+    });
+
+    await testCase('LP2: Booking totals & 5% commission match all 4 tiers (weekday/weekend x without/with lights)', async () => {
+      const makeLpBook = (date, startHour, withLights, ipSuffix) =>
+        apiReq('/api/bookings', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${playerToken}`, 'x-forwarded-for': `198.51.100.${ipSuffix}` },
+          body: {
+            venueId: mrVenueId,
+            resourceId: lightsTurf.id,
+            sportSlug: 'football',
+            date,
+            startHour,
+            hours: 1,
+            withLights,
+            playerName: 'Lights Tester',
+            playerPhone: '9876543390',
+            playersCount: 10,
+            paymentMethod: 'pay_at_venue',
+          },
+        });
+
+      const bWdNo = await makeLpBook(lpWeekday, 7, false, 90);
+      assert.strictEqual(bWdNo.status, 201);
+      assert.strictEqual(bWdNo.body.data.withLights, false);
+      assert.strictEqual(bWdNo.body.data.baseAmount, 800);
+      assert.strictEqual(bWdNo.body.data.platformCommission, 40);
+      assert.strictEqual(bWdNo.body.data.amount, 840);
+
+      const bWdYes = await makeLpBook(lpWeekday, 19, true, 91);
+      assert.strictEqual(bWdYes.status, 201);
+      assert.strictEqual(bWdYes.body.data.withLights, true);
+      assert.strictEqual(bWdYes.body.data.baseAmount, 1100);
+      assert.strictEqual(bWdYes.body.data.platformCommission, 55);
+      assert.strictEqual(bWdYes.body.data.amount, 1155);
+
+      const bWkNo = await makeLpBook(lpWeekend, 8, false, 92);
+      assert.strictEqual(bWkNo.status, 201);
+      assert.strictEqual(bWkNo.body.data.withLights, false);
+      assert.strictEqual(bWkNo.body.data.baseAmount, 1000);
+      assert.strictEqual(bWkNo.body.data.platformCommission, 50);
+      assert.strictEqual(bWkNo.body.data.amount, 1050);
+
+      const bWkYes = await makeLpBook(lpWeekend, 20, true, 93);
+      assert.strictEqual(bWkYes.status, 201);
+      assert.strictEqual(bWkYes.body.data.withLights, true);
+      assert.strictEqual(bWkYes.body.data.baseAmount, 1300);
+      assert.strictEqual(bWkYes.body.data.platformCommission, 65);
+      assert.strictEqual(bWkYes.body.data.amount, 1365);
+    });
+
+    await testCase('LP3: Owner validation rejects invalid lights prices & live edits apply to new bookings', async () => {
+      const badCreate = await apiReq(`/api/owner/venues/${mrVenueId}/resources`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${owner1Token}` },
+        body: { name: 'Bad Lights Resource', sportSlug: 'football', pricePerHour: 700, withLightsPricePerHour: -50 },
+      });
+      assert.strictEqual(badCreate.status, 400);
+
+      const badEdit = await apiReq(`/api/owner/venues/${mrVenueId}/resources/${lightsTurf.id}`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${owner1Token}` },
+        body: { weekendWithLightsPricePerHour: 0 },
+      });
+      assert.strictEqual(badEdit.status, 400);
+
+      const okEdit = await apiReq(`/api/owner/venues/${mrVenueId}/resources/${lightsTurf.id}`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${owner1Token}` },
+        body: { withLightsPricePerHour: 1200, weekendWithLightsPricePerHour: 1400 },
+      });
+      assert.strictEqual(okEdit.status, 200);
+      assert.strictEqual(okEdit.body.data.withLightsPricePerHour, 1200);
+      assert.strictEqual(okEdit.body.data.weekendWithLightsPricePerHour, 1400);
+
+      const updatedSlots = await apiReq(
+        `/api/venues/${mrVenueId}/slots?date=${lpWeekend}&resourceId=${lightsTurf.id}&withLights=true`
+      );
+      assert.strictEqual(updatedSlots.body.data[0].price, 1400);
+    });
+
+    await testCase('LP4: Razorpay payment verification & full refund on With-Lights booking reverses exact 5% commission', async () => {
+      const commStart = (await store.getVenueById(mrVenueId)).unpaidCommission;
+      // Weekend With Lights now ₹1400 -> 5% commission = ₹70 -> total ₹1470
+      const bkCreate = await apiReq('/api/bookings', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${playerToken}`, 'x-forwarded-for': '198.51.100.94' },
+        body: {
+          venueId: mrVenueId,
+          resourceId: lightsTurf.id,
+          sportSlug: 'football',
+          date: lpWeekend,
+          startHour: 21,
+          hours: 1,
+          withLights: true,
+          playerName: 'Rzp Lights Player',
+          playerPhone: '9876543391',
+          playersCount: 10,
+          paymentMethod: 'razorpay',
+        },
+      });
+      assert.strictEqual(bkCreate.status, 201);
+      const bk = bkCreate.body.data;
+      assert.strictEqual(bk.withLights, true);
+      assert.strictEqual(bk.baseAmount, 1400);
+      assert.strictEqual(bk.platformCommission, 70);
+      assert.strictEqual(bk.amount, 1470);
+
+      const orderId = `order_lp_${Date.now()}`;
+      const payId = `pay_lp_${Date.now()}`;
+      const stored = await store.getBookingById(bk.id);
+      stored.razorpayOrderId = orderId;
+      await store.saveBookingUpdates(stored);
+      const sig = crypto.createHmac('sha256', TEST_RZP_SECRET).update(`${orderId}|${payId}`).digest('hex');
+
+      const verifyRes = await apiReq('/api/payments/verify', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${playerToken}`, 'x-forwarded-for': '198.51.100.94' },
+        body: { bookingId: bk.id, razorpay_order_id: orderId, razorpay_payment_id: payId, razorpay_signature: sig },
+      });
+      assert.strictEqual(verifyRes.status, 200);
+      assert.strictEqual((await store.getVenueById(mrVenueId)).unpaidCommission, commStart + 70);
+
+      try {
+        setRazorpayRequestHandlerForTests(async () => ({
+          ok: true,
+          status: 200,
+          data: { id: 'rfnd_lp_full', status: 'processed', amount: 147000, currency: 'INR', payment_id: payId },
+        }));
+        const rf = await apiReq('/api/payments/refund', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${owner1Token}`, 'x-forwarded-for': '198.51.100.94' },
+          body: { bookingId: bk.id, amount: 1470 },
+        });
+        assert.strictEqual(rf.status, 200);
+        assert.strictEqual(rf.body.data.commissionReversed, 70);
+        assert.strictEqual((await store.getVenueById(mrVenueId)).unpaidCommission, commStart);
+      } finally {
+        setRazorpayRequestHandlerForTests(null);
+      }
+    });
   } finally {
     // Restore original data.json cleanly so zero test records remain in production/local store
     if (originalDataBackup !== null) {

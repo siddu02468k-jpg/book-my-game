@@ -23,6 +23,7 @@ export function generateOwnerWhatsAppAlert(booking: Booking, venue: Venue): What
 📅 *Date:* ${booking.date}
 ⏰ *Time:* ${booking.startHour}:00 - ${booking.endHour}:00 (${booking.hours} hr)
 🏅 *Sport:* ${booking.sportName}
+💡 *Lighting:* ${booking.withLights ? 'With Floodlights' : 'Without Lights'}
 👤 *Player Name:* ${booking.playerName}
 📞 *Player Phone:* ${booking.playerPhone}
 👥 *Players:* ${booking.playersCount}

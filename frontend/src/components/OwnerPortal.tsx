@@ -77,6 +77,8 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
   const [pitchType, setPitchType] = useState('FIFA Standard AstroTurf');
   const [pricePerHour, setPricePerHour] = useState(600);
   const [weekendPrice, setWeekendPrice] = useState(750);
+  const [withLightsPrice, setWithLightsPrice] = useState<string>('800');
+  const [weekendWithLightsPrice, setWeekendWithLightsPrice] = useState<string>('950');
   const [openHour, setOpenHour] = useState(6);
   const [closeHour, setCloseHour] = useState(23);
   const [sports, setSports] = useState<string[]>(['cricket']);
@@ -269,12 +271,16 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
   const [newResourceName, setNewResourceName] = useState<string>('');
   const [newResourcePrice, setNewResourcePrice] = useState<number>(600);
   const [newResourceWeekendPrice, setNewResourceWeekendPrice] = useState<string>('');
+  const [newResourceWithLightsPrice, setNewResourceWithLightsPrice] = useState<string>('');
+  const [newResourceWeekendWithLightsPrice, setNewResourceWeekendWithLightsPrice] = useState<string>('');
   const [newResourceSport, setNewResourceSport] = useState<string>('');
   const [editingResourceId, setEditingResourceId] = useState<string | null>(null);
   const [editResName, setEditResName] = useState<string>('');
   const [editResSport, setEditResSport] = useState<string>('');
   const [editResPrice, setEditResPrice] = useState<number>(600);
   const [editResWkPrice, setEditResWkPrice] = useState<string>('');
+  const [editResLightsPrice, setEditResLightsPrice] = useState<string>('');
+  const [editResWkLightsPrice, setEditResWkLightsPrice] = useState<string>('');
   const [maintReasonInput, setMaintReasonInput] = useState<string>('Net / Court Maintenance');
   const [maintWindowResourceId, setMaintWindowResourceId] = useState<string | null>(null);
   const [maintWinDate, setMaintWinDate] = useState<string>(() => getIstDateStr());
@@ -369,10 +375,16 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
         sportSlug: newResourceSport || venue.sports?.[0] || 'cricket',
         pricePerHour: Number(newResourcePrice) || venue.pricePerHour,
         weekendPricePerHour: newResourceWeekendPrice.trim() ? Number(newResourceWeekendPrice) : undefined,
+        withLightsPricePerHour: newResourceWithLightsPrice.trim() ? Number(newResourceWithLightsPrice) : undefined,
+        weekendWithLightsPricePerHour: newResourceWeekendWithLightsPrice.trim()
+          ? Number(newResourceWeekendWithLightsPrice)
+          : undefined,
       });
       triggerHaptic();
       setNewResourceName('');
       setNewResourceWeekendPrice('');
+      setNewResourceWithLightsPrice('');
+      setNewResourceWeekendWithLightsPrice('');
       setOwnerBannerMsg(res.message);
       onRefreshData();
       setTimeout(() => setOwnerBannerMsg(null), 4000);
@@ -393,6 +405,8 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
         sportSlug: editResSport || undefined,
         pricePerHour: Number(editResPrice),
         weekendPricePerHour: editResWkPrice.trim() ? Number(editResWkPrice) : undefined,
+        withLightsPricePerHour: editResLightsPrice.trim() ? Number(editResLightsPrice) : undefined,
+        weekendWithLightsPricePerHour: editResWkLightsPrice.trim() ? Number(editResWkLightsPrice) : undefined,
       });
       triggerHaptic();
       setEditingResourceId(null);
@@ -481,6 +495,8 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
     setPitchType(v.pitchType || 'FIFA Standard AstroTurf');
     setPricePerHour(v.pricePerHour);
     setWeekendPrice(v.weekendPricePerHour || v.pricePerHour + 100);
+    setWithLightsPrice(v.withLightsPricePerHour ? String(v.withLightsPricePerHour) : '');
+    setWeekendWithLightsPrice(v.weekendWithLightsPricePerHour ? String(v.weekendWithLightsPricePerHour) : '');
     setOpenHour(v.openHour);
     setCloseHour(v.closeHour);
     setSports(v.sports || ['cricket']);
@@ -508,6 +524,8 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
     setPitchType('FIFA Standard AstroTurf');
     setPricePerHour(600);
     setWeekendPrice(750);
+    setWithLightsPrice('800');
+    setWeekendWithLightsPrice('950');
     setOpenHour(6);
     setCloseHour(23);
     setSports(['cricket']);
@@ -653,6 +671,8 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
           pitchType: pitchType.trim(),
           pricePerHour,
           weekendPricePerHour: weekendPrice,
+          withLightsPricePerHour: withLightsPrice.trim() ? Number(withLightsPrice) : undefined,
+          weekendWithLightsPricePerHour: weekendWithLightsPrice.trim() ? Number(weekendWithLightsPrice) : undefined,
           openHour,
           closeHour,
           sports,
@@ -671,6 +691,8 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
           pitchType: pitchType.trim(),
           pricePerHour,
           weekendPricePerHour: weekendPrice,
+          withLightsPricePerHour: withLightsPrice.trim() ? Number(withLightsPrice) : undefined,
+          weekendWithLightsPricePerHour: weekendWithLightsPrice.trim() ? Number(weekendWithLightsPrice) : undefined,
           openHour,
           closeHour,
           sports,
@@ -995,6 +1017,12 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                               setNewResourceWeekendPrice(
                                 venue.weekendPricePerHour ? String(venue.weekendPricePerHour) : ''
                               );
+                              setNewResourceWithLightsPrice(
+                                venue.withLightsPricePerHour ? String(venue.withLightsPricePerHour) : ''
+                              );
+                              setNewResourceWeekendWithLightsPrice(
+                                venue.weekendWithLightsPricePerHour ? String(venue.weekendWithLightsPricePerHour) : ''
+                              );
                               setNewResourceSport(venue.sports?.[0] || 'cricket');
                             }
                           }}
@@ -1144,6 +1172,20 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                                         placeholder="Weekend ₹"
                                         className="w-24 px-2.5 py-1 rounded-lg bg-[#0a0f0d] border border-[#1e2923] text-xs text-white"
                                       />
+                                      <input
+                                        type="number"
+                                        value={editResLightsPrice}
+                                        onChange={(e) => setEditResLightsPrice(e.target.value)}
+                                        placeholder="Lights ₹"
+                                        className="w-24 px-2.5 py-1 rounded-lg bg-[#0a0f0d] border border-[#1e2923] text-xs text-amber-200"
+                                      />
+                                      <input
+                                        type="number"
+                                        value={editResWkLightsPrice}
+                                        onChange={(e) => setEditResWkLightsPrice(e.target.value)}
+                                        placeholder="Wknd+Lights ₹"
+                                        className="w-28 px-2.5 py-1 rounded-lg bg-[#0a0f0d] border border-[#1e2923] text-xs text-amber-200"
+                                      />
                                       <button
                                         type="button"
                                         disabled={savingResource}
@@ -1179,13 +1221,13 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                                           <span className="text-[10px] text-slate-400 capitalize">({resItem.sportSlug})</span>
                                         )}
                                       </div>
-                                      <div className="text-[11px] text-slate-400 mt-0.5">
-                                        Weekday: <strong className="text-white">₹{resItem.pricePerHour}/hr</strong>
-                                        {resItem.weekendPricePerHour ? (
-                                          <> • Weekend: <strong className="text-sport-400">₹{resItem.weekendPricePerHour}/hr</strong></>
-                                        ) : null}
+                                      <div className="text-[11px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2">
+                                        <span>No Lights: <strong className="text-white">₹{resItem.pricePerHour}</strong> (Wknd <strong className="text-sport-400">₹{resItem.weekendPricePerHour ?? resItem.pricePerHour}</strong>)</span>
+                                        {(resItem.withLightsPricePerHour || resItem.weekendWithLightsPricePerHour) && (
+                                          <span>• With Lights: <strong className="text-amber-300">₹{resItem.withLightsPricePerHour ?? resItem.pricePerHour}</strong> (Wknd <strong className="text-amber-200">₹{resItem.weekendWithLightsPricePerHour ?? resItem.withLightsPricePerHour ?? resItem.weekendPricePerHour ?? resItem.pricePerHour}</strong>)</span>
+                                        )}
                                         {isMaint && resItem.maintenanceReason && (
-                                          <span className="text-amber-300 ml-2">• {resItem.maintenanceReason}</span>
+                                          <span className="text-amber-300">• {resItem.maintenanceReason}</span>
                                         )}
                                       </div>
                                       {Array.isArray(resItem.maintenanceWindows) && resItem.maintenanceWindows.length > 0 && (
@@ -1227,6 +1269,8 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                                           setEditResSport(resItem.sportSlug || venue.sports?.[0] || 'cricket');
                                           setEditResPrice(resItem.pricePerHour);
                                           setEditResWkPrice(resItem.weekendPricePerHour ? String(resItem.weekendPricePerHour) : '');
+                                          setEditResLightsPrice(resItem.withLightsPricePerHour ? String(resItem.withLightsPricePerHour) : '');
+                                          setEditResWkLightsPrice(resItem.weekendWithLightsPricePerHour ? String(resItem.weekendWithLightsPricePerHour) : '');
                                         }}
                                         className="px-2 py-1 rounded-lg bg-[#16201b] text-slate-300 border border-[#1e2923] hover:border-sport-500/40 text-[10px] font-bold"
                                       >
@@ -1329,7 +1373,7 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                         </div>
 
                         {/* Add New Resource Form */}
-                        <div className="pt-2 border-t border-[#1e2923] grid grid-cols-1 sm:grid-cols-6 gap-2 items-center">
+                        <div className="pt-2 border-t border-[#1e2923] grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
                           <input
                             type="text"
                             value={newResourceName}
@@ -1346,20 +1390,6 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                               <option key={sp} value={sp}>{sp}</option>
                             ))}
                           </select>
-                          <input
-                            type="number"
-                            value={newResourcePrice}
-                            onChange={(e) => setNewResourcePrice(Number(e.target.value))}
-                            placeholder="Weekday ₹/hr"
-                            className="px-3 py-1.5 rounded-xl bg-[#111815] border border-[#1e2923] text-xs text-white"
-                          />
-                          <input
-                            type="number"
-                            value={newResourceWeekendPrice}
-                            onChange={(e) => setNewResourceWeekendPrice(e.target.value)}
-                            placeholder="Weekend ₹ (opt)"
-                            className="px-3 py-1.5 rounded-xl bg-[#111815] border border-[#1e2923] text-xs text-white"
-                          />
                           <button
                             type="button"
                             disabled={savingResource}
@@ -1369,6 +1399,34 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                             <Plus className="w-3.5 h-3.5" />
                             <span>Add Resource</span>
                           </button>
+                          <input
+                            type="number"
+                            value={newResourcePrice}
+                            onChange={(e) => setNewResourcePrice(Number(e.target.value))}
+                            placeholder="Weekday No Lights ₹"
+                            className="px-3 py-1.5 rounded-xl bg-[#111815] border border-[#1e2923] text-xs text-white"
+                          />
+                          <input
+                            type="number"
+                            value={newResourceWeekendPrice}
+                            onChange={(e) => setNewResourceWeekendPrice(e.target.value)}
+                            placeholder="Weekend No Lights ₹"
+                            className="px-3 py-1.5 rounded-xl bg-[#111815] border border-[#1e2923] text-xs text-white"
+                          />
+                          <input
+                            type="number"
+                            value={newResourceWithLightsPrice}
+                            onChange={(e) => setNewResourceWithLightsPrice(e.target.value)}
+                            placeholder="Weekday Lights ₹"
+                            className="px-3 py-1.5 rounded-xl bg-[#111815] border border-[#1e2923] text-xs text-amber-200"
+                          />
+                          <input
+                            type="number"
+                            value={newResourceWeekendWithLightsPrice}
+                            onChange={(e) => setNewResourceWeekendWithLightsPrice(e.target.value)}
+                            placeholder="Weekend Lights ₹"
+                            className="px-3 py-1.5 rounded-xl bg-[#111815] border border-[#1e2923] text-xs text-amber-200"
+                          />
                         </div>
                       </div>
                     )}
@@ -1691,8 +1749,11 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                           </td>
                           <td className="py-3 font-medium text-slate-300">
                             <span className="block">{b.venueName}</span>
-                            <span className="text-[10px] font-bold text-sport-300">
+                            <span className="text-[10px] font-bold text-sport-300 block">
                               {b.resourceName || 'Main Court / Turf'}
+                            </span>
+                            <span className={`text-[9px] font-bold ${b.withLights ? 'text-amber-300' : 'text-slate-400'}`}>
+                              {b.withLights ? 'With Lights' : 'No Lights'}
                             </span>
                           </td>
                           <td className="py-3">
@@ -1913,7 +1974,7 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                 {/* Pricing & Hours */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div>
-                    <label className="text-slate-300 font-bold block mb-1">Weekday ₹/hr *</label>
+                    <label className="text-slate-300 font-bold block mb-1">Weekday (No Lights) ₹/hr *</label>
                     <input
                       type="number"
                       value={pricePerHour}
@@ -1923,12 +1984,32 @@ export const OwnerPortal: React.FC<OwnerPortalProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="text-slate-300 font-bold block mb-1">Weekend ₹/hr</label>
+                    <label className="text-slate-300 font-bold block mb-1">Weekend (No Lights) ₹/hr</label>
                     <input
                       type="number"
                       value={weekendPrice}
                       onChange={(e) => setWeekendPrice(Number(e.target.value))}
                       className="w-full px-3 py-2 rounded-xl bg-[#0a0f0d] border border-[#1e2923] text-white focus:outline-none focus:border-sport-500 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-amber-300 font-bold block mb-1">Weekday (With Lights) ₹/hr</label>
+                    <input
+                      type="number"
+                      value={withLightsPrice}
+                      onChange={(e) => setWithLightsPrice(e.target.value)}
+                      placeholder="e.g. 800"
+                      className="w-full px-3 py-2 rounded-xl bg-[#0a0f0d] border border-[#1e2923] text-amber-200 focus:outline-none focus:border-amber-400 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-amber-300 font-bold block mb-1">Weekend (With Lights) ₹/hr</label>
+                    <input
+                      type="number"
+                      value={weekendWithLightsPrice}
+                      onChange={(e) => setWeekendWithLightsPrice(e.target.value)}
+                      placeholder="e.g. 950"
+                      className="w-full px-3 py-2 rounded-xl bg-[#0a0f0d] border border-[#1e2923] text-amber-200 focus:outline-none focus:border-amber-400 font-mono"
                     />
                   </div>
                   <div>

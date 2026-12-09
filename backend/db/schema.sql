@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS venues (
   description TEXT NOT NULL DEFAULT '',
   price_per_hour NUMERIC(10, 2) NOT NULL CHECK (price_per_hour > 0),
   weekend_price_per_hour NUMERIC(10, 2),
+  with_lights_price_per_hour NUMERIC(10, 2),
+  weekend_with_lights_price_per_hour NUMERIC(10, 2),
   open_hour SMALLINT NOT NULL CHECK (open_hour >= 0 AND open_hour <= 23),
   close_hour SMALLINT NOT NULL CHECK (close_hour >= 1 AND close_hour <= 24 AND close_hour > open_hour),
   is_indoor BOOLEAN NOT NULL DEFAULT FALSE,
@@ -97,6 +99,8 @@ CREATE TABLE IF NOT EXISTS venue_resources (
   sport_slug TEXT,
   price_per_hour NUMERIC(10, 2) NOT NULL CHECK (price_per_hour > 0),
   weekend_price_per_hour NUMERIC(10, 2),
+  with_lights_price_per_hour NUMERIC(10, 2),
+  weekend_with_lights_price_per_hour NUMERIC(10, 2),
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   status TEXT NOT NULL CHECK (status IN ('active', 'disabled', 'maintenance')) DEFAULT 'active',
   maintenance_reason TEXT,
@@ -106,6 +110,11 @@ CREATE TABLE IF NOT EXISTS venue_resources (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (venue_id, name)
 );
+
+ALTER TABLE venues ADD COLUMN IF NOT EXISTS with_lights_price_per_hour NUMERIC(10, 2);
+ALTER TABLE venues ADD COLUMN IF NOT EXISTS weekend_with_lights_price_per_hour NUMERIC(10, 2);
+ALTER TABLE venue_resources ADD COLUMN IF NOT EXISTS with_lights_price_per_hour NUMERIC(10, 2);
+ALTER TABLE venue_resources ADD COLUMN IF NOT EXISTS weekend_with_lights_price_per_hour NUMERIC(10, 2);
 
 CREATE TABLE IF NOT EXISTS bookings (
   id TEXT PRIMARY KEY,
@@ -126,6 +135,7 @@ CREATE TABLE IF NOT EXISTS bookings (
   player_name TEXT NOT NULL,
   player_phone TEXT NOT NULL,
   players_count INTEGER NOT NULL DEFAULT 2,
+  with_lights BOOLEAN NOT NULL DEFAULT FALSE,
   base_amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
   platform_commission NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
   amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
@@ -167,6 +177,7 @@ CREATE TABLE IF NOT EXISTS bookings (
 
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS resource_id TEXT;
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS resource_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS with_lights BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS guest_access_token_hash TEXT;
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS razorpay_order_amount_paise INTEGER;
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS razorpay_currency TEXT DEFAULT 'INR';

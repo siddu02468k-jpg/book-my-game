@@ -58,6 +58,8 @@ export interface VenueResource {
   sportSlug?: string;
   pricePerHour: number;
   weekendPricePerHour?: number;
+  withLightsPricePerHour?: number;
+  weekendWithLightsPricePerHour?: number;
   isActive: boolean;
   status: ResourceStatus;
   maintenanceReason?: string;
@@ -78,6 +80,8 @@ export interface Venue {
   description: string;
   pricePerHour: number;
   weekendPricePerHour?: number;
+  withLightsPricePerHour?: number;
+  weekendWithLightsPricePerHour?: number;
   openHour: number; // 0-23 (e.g. 6 = 6 AM)
   closeHour: number; // 1-24 (e.g. 23 = 11 PM)
   isIndoor: boolean;
@@ -121,6 +125,8 @@ export interface SlotAvailability {
   hour: number;
   timeString: string;
   price: number;
+  withoutLightsPrice?: number;
+  withLightsPrice?: number;
   isBooked: boolean;
   isPast: boolean;
   isPendingHold?: boolean;
@@ -176,6 +182,7 @@ export interface Booking {
   playerName: string;
   playerPhone: string;
   playersCount: number;
+  withLights?: boolean;
   baseAmount?: number; // Turf owner's base rate (e.g. ₹1,000)
   platformCommission?: number; // 5% platform fee added on top (e.g. ₹50)
   amount: number; // Total customer pays (e.g. ₹1,050)

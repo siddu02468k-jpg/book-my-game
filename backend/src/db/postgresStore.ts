@@ -31,7 +31,7 @@ import { INITIAL_SPORTS } from './seeds';
 import { monitor } from '../utils/monitoring';
 import { encryptRecoveryPayload, decryptRecoveryPayload, EncryptedRecoveryEnvelope } from '../utils/backupCrypto';
 import { applyConfirmManualRefund, applyFinalizeRefund, applyReserveRefund } from '../utils/refundAccounting';
-import { getIstNowParts, istSlotToEpochMs, maskSensitiveIdentifier, roundCurrency } from '../utils/validation';
+import { getIstNowParts, istSlotToEpochMs, maskSensitiveIdentifier, resolveSlotHourlyRate, roundCurrency } from '../utils/validation';
 
 function buildPgSslConfig(connectionString: string): false | { rejectUnauthorized: boolean; ca?: string } {
   const mode = (process.env.PGSSLMODE || '').trim().toLowerCase();
@@ -62,14 +62,12 @@ function buildSlotAvailabilityList(
   venue: Venue,
   date: string,
   dayBookings: Booking[],
-  resource?: VenueResource
+  resource?: VenueResource,
+  withLights: boolean = false
 ): SlotAvailability[] {
-  const checkDate = new Date(`${date}T12:00:00Z`);
-  const dayOfWeek = checkDate.getUTCDay();
-  const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
-  const basePrice = resource ? resource.pricePerHour : venue.pricePerHour;
-  const weekendPrice = resource?.weekendPricePerHour ?? venue.weekendPricePerHour;
-  const price = isWeekend && weekendPrice ? weekendPrice : basePrice;
+  const withoutLightsPrice = resolveSlotHourlyRate({ venue, resource, date, withLights: false }).hourlyRate;
+  const withLightsPrice = resolveSlotHourlyRate({ venue, resource, date, withLights: true }).hourlyRate;
+  const price = withLights ? withLightsPrice : withoutLightsPrice;
 
   const istNow = getIstNowParts();
   const isToday = date === istNow.dateStr;
@@ -95,6 +93,8 @@ function buildSlotAvailabilityList(
       hour: h,
       timeString: `${startFmt} - ${endFmt}`,
       price,
+      withoutLightsPrice,
+      withLightsPrice,
       isBooked,
       isPast,
       isPendingHold,
@@ -117,6 +117,14 @@ function mapResource(r: any): VenueResource {
     weekendPricePerHour:
       r.weekend_price_per_hour !== null && r.weekend_price_per_hour !== undefined
         ? Number(r.weekend_price_per_hour)
+        : undefined,
+    withLightsPricePerHour:
+      r.with_lights_price_per_hour !== null && r.with_lights_price_per_hour !== undefined
+        ? Number(r.with_lights_price_per_hour)
+        : undefined,
+    weekendWithLightsPricePerHour:
+      r.weekend_with_lights_price_per_hour !== null && r.weekend_with_lights_price_per_hour !== undefined
+        ? Number(r.weekend_with_lights_price_per_hour)
         : undefined,
     isActive: r.is_active !== false && status === 'active',
     status,
@@ -186,6 +194,8 @@ function mapVenue(r: any): Venue {
     description: r.description || '',
     pricePerHour: Number(r.price_per_hour),
     weekendPricePerHour: r.weekend_price_per_hour !== null && r.weekend_price_per_hour !== undefined ? Number(r.weekend_price_per_hour) : undefined,
+    withLightsPricePerHour: r.with_lights_price_per_hour !== null && r.with_lights_price_per_hour !== undefined ? Number(r.with_lights_price_per_hour) : undefined,
+    weekendWithLightsPricePerHour: r.weekend_with_lights_price_per_hour !== null && r.weekend_with_lights_price_per_hour !== undefined ? Number(r.weekend_with_lights_price_per_hour) : undefined,
     openHour: Number(r.open_hour),
     closeHour: Number(r.close_hour),
     isIndoor: Boolean(r.is_indoor),
@@ -241,6 +251,7 @@ function mapBooking(r: any): Booking {
     playerName: r.player_name,
     playerPhone: r.player_phone,
     playersCount: Number(r.players_count || 2),
+    withLights: Boolean(r.with_lights),
     baseAmount: Number(r.base_amount || 0),
     platformCommission: Number(r.platform_commission || 0),
     amount: Number(r.amount || 0),
@@ -385,8 +396,8 @@ export class PostgresStore implements IBookMyGameStore {
     try {
       await client.query(schemaSql);
       await client.query(
-        `INSERT INTO schema_migrations (version) VALUES ($1), ($2) ON CONFLICT (version) DO NOTHING`,
-        ['2026_12_08_initial_postgres_schema', '2026_12_08_multi_resource_bookings']
+        `INSERT INTO schema_migrations (version) VALUES ($1), ($2), ($3) ON CONFLICT (version) DO NOTHING`,
+        ['2026_12_08_initial_postgres_schema', '2026_12_08_multi_resource_bookings', '2026_12_09_lights_pricing']
       );
 
       for (const sp of INITIAL_SPORTS) {
@@ -668,13 +679,16 @@ export class PostgresStore implements IBookMyGameStore {
     const res = await client.query(
       `INSERT INTO venue_resources (
         id, venue_id, name, sport_slug, price_per_hour, weekend_price_per_hour,
+        with_lights_price_per_hour, weekend_with_lights_price_per_hour,
         is_active, status, maintenance_reason, maintenance_windows, is_default, created_at
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12)
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14)
       ON CONFLICT (id) DO UPDATE SET
         name = EXCLUDED.name,
         sport_slug = EXCLUDED.sport_slug,
         price_per_hour = EXCLUDED.price_per_hour,
         weekend_price_per_hour = EXCLUDED.weekend_price_per_hour,
+        with_lights_price_per_hour = EXCLUDED.with_lights_price_per_hour,
+        weekend_with_lights_price_per_hour = EXCLUDED.weekend_with_lights_price_per_hour,
         is_active = EXCLUDED.is_active,
         status = EXCLUDED.status,
         maintenance_reason = EXCLUDED.maintenance_reason,
@@ -688,6 +702,8 @@ export class PostgresStore implements IBookMyGameStore {
         resource.sportSlug || null,
         resource.pricePerHour,
         resource.weekendPricePerHour ?? null,
+        resource.withLightsPricePerHour ?? null,
+        resource.weekendWithLightsPricePerHour ?? null,
         status === 'active',
         status,
         resource.maintenanceReason || null,
@@ -795,7 +811,8 @@ export class PostgresStore implements IBookMyGameStore {
       const res = await client.query(
         `INSERT INTO venues (
           id, owner_id, name, slug, city, area, address, description,
-          price_per_hour, weekend_price_per_hour, open_hour, close_hour,
+          price_per_hour, weekend_price_per_hour, with_lights_price_per_hour, weekend_with_lights_price_per_hour,
+          open_hour, close_hour,
           is_indoor, is_featured, is_active, amenities, images, sports,
           rating, review_count, cancellation_policy, lat, lng,
           owner_full_name, owner_phone, owner_alt_phone, government_id_type,
@@ -803,8 +820,8 @@ export class PostgresStore implements IBookMyGameStore {
           google_maps_url, pitch_type, owner_upi_id, bank_account_number, bank_ifsc,
           commission_rate, unpaid_commission, commission_threshold, is_commission_blocked, created_at
         ) VALUES (
-          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17::jsonb,$18::jsonb,
-          $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41
+          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19::jsonb,$20::jsonb,
+          $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43
         ) RETURNING *`,
         [
           venue.id,
@@ -817,6 +834,8 @@ export class PostgresStore implements IBookMyGameStore {
           venue.description,
           venue.pricePerHour,
           venue.weekendPricePerHour ?? null,
+          venue.withLightsPricePerHour ?? null,
+          venue.weekendWithLightsPricePerHour ?? null,
           venue.openHour,
           venue.closeHour,
           Boolean(venue.isIndoor),
@@ -865,6 +884,8 @@ export class PostgresStore implements IBookMyGameStore {
             sportSlug: createdVenue.sports?.length === 1 ? createdVenue.sports[0] : undefined,
             pricePerHour: createdVenue.pricePerHour,
             weekendPricePerHour: createdVenue.weekendPricePerHour,
+            withLightsPricePerHour: createdVenue.withLightsPricePerHour,
+            weekendWithLightsPricePerHour: createdVenue.weekendWithLightsPricePerHour,
             isActive: true,
             status: 'active',
             maintenanceWindows: [],
@@ -891,8 +912,9 @@ export class PostgresStore implements IBookMyGameStore {
       `UPDATE venues SET
         name=$2, area=$3, address=$4, description=$5, pitch_type=$6,
         google_maps_url=$7, is_indoor=$8, price_per_hour=$9, weekend_price_per_hour=$10,
-        open_hour=$11, close_hour=$12, amenities=$13::jsonb, sports=$14::jsonb,
-        images=$15::jsonb, owner_upi_id=$16, updated_at=NOW()
+        with_lights_price_per_hour=$11, weekend_with_lights_price_per_hour=$12,
+        open_hour=$13, close_hour=$14, amenities=$15::jsonb, sports=$16::jsonb,
+        images=$17::jsonb, owner_upi_id=$18, updated_at=NOW()
        WHERE id=$1
        RETURNING *`,
       [
@@ -906,6 +928,8 @@ export class PostgresStore implements IBookMyGameStore {
         Boolean(merged.isIndoor),
         merged.pricePerHour,
         merged.weekendPricePerHour ?? null,
+        merged.withLightsPricePerHour ?? null,
+        merged.weekendWithLightsPricePerHour ?? null,
         merged.openHour,
         merged.closeHour,
         JSON.stringify(merged.amenities || []),
@@ -914,7 +938,9 @@ export class PostgresStore implements IBookMyGameStore {
         merged.ownerUpiId || null,
       ]
     );
-    return res.rows[0] ? mapVenue(res.rows[0]) : null;
+    if (!res.rows[0]) return null;
+    const [hydrated] = await this.attachResourcesToVenues([mapVenue(res.rows[0])]);
+    return hydrated;
   }
 
   public async toggleVenueActive(venueId: string, ownerId: string, isAdmin: boolean = false): Promise<Venue | null> {
@@ -1047,10 +1073,12 @@ export class PostgresStore implements IBookMyGameStore {
           sport_slug = $4,
           price_per_hour = $5,
           weekend_price_per_hour = $6,
-          is_active = $7,
-          status = $8,
-          maintenance_reason = $9,
-          maintenance_windows = $10::jsonb,
+          with_lights_price_per_hour = $7,
+          weekend_with_lights_price_per_hour = $8,
+          is_active = $9,
+          status = $10,
+          maintenance_reason = $11,
+          maintenance_windows = $12::jsonb,
           updated_at = NOW()
          WHERE id = $1 AND venue_id = $2
          RETURNING *`,
@@ -1061,6 +1089,8 @@ export class PostgresStore implements IBookMyGameStore {
           merged.sportSlug || null,
           merged.pricePerHour,
           merged.weekendPricePerHour ?? null,
+          merged.withLightsPricePerHour ?? null,
+          merged.weekendWithLightsPricePerHour ?? null,
           merged.isActive,
           merged.status,
           merged.maintenanceReason || null,
@@ -1112,7 +1142,12 @@ export class PostgresStore implements IBookMyGameStore {
     }
   }
 
-  public async getVenueSlots(venueId: string, date: string, resourceId?: string): Promise<SlotAvailability[]> {
+  public async getVenueSlots(
+    venueId: string,
+    date: string,
+    resourceId?: string,
+    withLights: boolean = false
+  ): Promise<SlotAvailability[]> {
     await this.expireStaleHolds();
     const venue = await this.getVenueById(venueId);
     if (!venue) return [];
@@ -1135,7 +1170,7 @@ export class PostgresStore implements IBookMyGameStore {
          )`,
       [venueId, targetResourceId, date]
     );
-    return buildSlotAvailabilityList(venue, date, res.rows.map(mapBooking), resource);
+    return buildSlotAvailabilityList(venue, date, res.rows.map(mapBooking), resource, withLights);
   }
 
   public async createBookingAtomic(
@@ -1325,10 +1360,10 @@ export class PostgresStore implements IBookMyGameStore {
         commission_reversed, requires_admin_resolution, resolution_note,
         paid_at, cancelled_at, notes,
         venue_owner_upi_id, commission_settled, is_owner_blocked, block_reason,
-        owner_whatsapp_alert_url, created_at, resource_id, resource_name
+        owner_whatsapp_alert_url, created_at, resource_id, resource_name, with_lights
       ) VALUES (
         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
-        $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32::jsonb,$33,$34,$35,$36,$37::jsonb,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47,$48,$49,$50,$51,$52,$53,$54,$55
+        $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32::jsonb,$33,$34,$35,$36,$37::jsonb,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47,$48,$49,$50,$51,$52,$53,$54,$55,$56
       ) RETURNING *`,
       [
         b.id,
@@ -1386,6 +1421,7 @@ export class PostgresStore implements IBookMyGameStore {
         b.createdAt || new Date().toISOString(),
         b.resourceId || `res_default_${b.venueId}`,
         b.resourceName || null,
+        Boolean(b.withLights),
       ]
     );
     return mapBooking(res.rows[0]);
@@ -2438,7 +2474,8 @@ export class PostgresStore implements IBookMyGameStore {
           await client.query(
             `INSERT INTO venues (
               id, owner_id, name, slug, city, area, address, description,
-              price_per_hour, weekend_price_per_hour, open_hour, close_hour,
+              price_per_hour, weekend_price_per_hour, with_lights_price_per_hour, weekend_with_lights_price_per_hour,
+              open_hour, close_hour,
               is_indoor, is_featured, is_active, amenities, images, sports,
               rating, review_count, cancellation_policy, lat, lng,
               owner_full_name, owner_phone, owner_alt_phone, government_id_type,
@@ -2446,8 +2483,8 @@ export class PostgresStore implements IBookMyGameStore {
               google_maps_url, pitch_type, owner_upi_id, bank_account_number, bank_ifsc,
               commission_rate, unpaid_commission, commission_threshold, is_commission_blocked, created_at
             ) VALUES (
-              $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17::jsonb,$18::jsonb,
-              $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41
+              $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19::jsonb,$20::jsonb,
+              $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43
             ) ON CONFLICT (id) DO NOTHING`,
             [
               v.id,
@@ -2460,6 +2497,8 @@ export class PostgresStore implements IBookMyGameStore {
               v.description || '',
               v.pricePerHour || 800,
               v.weekendPricePerHour ?? null,
+              v.withLightsPricePerHour ?? null,
+              v.weekendWithLightsPricePerHour ?? null,
               v.openHour ?? 6,
               v.closeHour ?? 23,
               Boolean(v.isIndoor),
@@ -2799,7 +2838,8 @@ export class PostgresStore implements IBookMyGameStore {
         await client.query(
           `INSERT INTO venues (
             id, owner_id, name, slug, city, area, address, description,
-            price_per_hour, weekend_price_per_hour, open_hour, close_hour,
+            price_per_hour, weekend_price_per_hour, with_lights_price_per_hour, weekend_with_lights_price_per_hour,
+            open_hour, close_hour,
             is_indoor, is_featured, is_active, amenities, images, sports,
             rating, review_count, cancellation_policy, lat, lng,
             owner_full_name, owner_phone, owner_alt_phone, government_id_type,
@@ -2807,8 +2847,8 @@ export class PostgresStore implements IBookMyGameStore {
             google_maps_url, pitch_type, owner_upi_id, bank_account_number, bank_ifsc,
             commission_rate, unpaid_commission, commission_threshold, is_commission_blocked, created_at
           ) VALUES (
-            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17::jsonb,$18::jsonb,
-            $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41
+            $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19::jsonb,$20::jsonb,
+            $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43
           ) ON CONFLICT (id) DO UPDATE SET
             government_id_number=EXCLUDED.government_id_number,
             bank_account_number=EXCLUDED.bank_account_number,
@@ -2828,6 +2868,8 @@ export class PostgresStore implements IBookMyGameStore {
             v.description || '',
             v.pricePerHour,
             v.weekendPricePerHour ?? null,
+            v.withLightsPricePerHour ?? null,
+            v.weekendWithLightsPricePerHour ?? null,
             v.openHour,
             v.closeHour,
             Boolean(v.isIndoor),

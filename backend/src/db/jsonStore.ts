@@ -30,7 +30,7 @@ import { INITIAL_SPORTS } from './seeds';
 import { monitor } from '../utils/monitoring';
 import { encryptRecoveryPayload, decryptRecoveryPayload, EncryptedRecoveryEnvelope } from '../utils/backupCrypto';
 import { applyConfirmManualRefund, applyFinalizeRefund, applyReserveRefund } from '../utils/refundAccounting';
-import { getIstNowParts, istSlotToEpochMs, maskSensitiveIdentifier, roundCurrency } from '../utils/validation';
+import { getIstNowParts, istSlotToEpochMs, maskSensitiveIdentifier, resolveSlotHourlyRate, roundCurrency } from '../utils/validation';
 
 const DATA_FILE = path.join(__dirname, '..', '..', 'data.json');
 const TEMP_FILE = path.join(__dirname, '..', '..', 'data.json.tmp');
@@ -382,6 +382,8 @@ export class JsonStore implements IBookMyGameStore {
       sportSlug: venue.sports?.length === 1 ? venue.sports[0] : undefined,
       pricePerHour: venue.pricePerHour,
       weekendPricePerHour: venue.weekendPricePerHour,
+      withLightsPricePerHour: venue.withLightsPricePerHour,
+      weekendWithLightsPricePerHour: venue.weekendWithLightsPricePerHour,
       isActive: true,
       status: 'active',
       maintenanceWindows: [],
@@ -699,7 +701,12 @@ export class JsonStore implements IBookMyGameStore {
     return false;
   }
 
-  public async getVenueSlots(venueId: string, date: string, resourceId?: string): Promise<SlotAvailability[]> {
+  public async getVenueSlots(
+    venueId: string,
+    date: string,
+    resourceId?: string,
+    withLights: boolean = false
+  ): Promise<SlotAvailability[]> {
     this.expireStaleHoldsSync();
     const venue = this.data.venues.find((v) => v.id === venueId);
     if (!venue) return [];
@@ -707,12 +714,9 @@ export class JsonStore implements IBookMyGameStore {
     const resource = this.resolveResourceSync(venue, resourceId);
     if (resourceId && !resource) return [];
 
-    const checkDate = new Date(`${date}T12:00:00Z`);
-    const dayOfWeek = checkDate.getUTCDay();
-    const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
-    const basePrice = resource ? resource.pricePerHour : venue.pricePerHour;
-    const weekendPrice = resource?.weekendPricePerHour ?? venue.weekendPricePerHour;
-    const price = isWeekend && weekendPrice ? weekendPrice : basePrice;
+    const withoutLightsPrice = resolveSlotHourlyRate({ venue, resource, date, withLights: false }).hourlyRate;
+    const withLightsPrice = resolveSlotHourlyRate({ venue, resource, date, withLights: true }).hourlyRate;
+    const price = withLights ? withLightsPrice : withoutLightsPrice;
 
     const targetResourceId = resource?.id || `res_default_${venueId}`;
     const dayBookings = this.data.bookings.filter(
@@ -745,6 +749,8 @@ export class JsonStore implements IBookMyGameStore {
         hour: h,
         timeString: `${startFmt} - ${endFmt}`,
         price,
+        withoutLightsPrice,
+        withLightsPrice,
         isBooked,
         isPast,
         isPendingHold,

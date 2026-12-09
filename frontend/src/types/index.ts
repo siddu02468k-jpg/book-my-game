@@ -47,6 +47,8 @@ export interface Venue {
   description: string;
   pricePerHour: number;
   weekendPricePerHour?: number;
+  withLightsPricePerHour?: number;
+  weekendWithLightsPricePerHour?: number;
   openHour: number;
   closeHour: number;
   isIndoor: boolean;
@@ -103,6 +105,8 @@ export interface VenueResource {
   sportSlug?: string;
   pricePerHour: number;
   weekendPricePerHour?: number;
+  withLightsPricePerHour?: number;
+  weekendWithLightsPricePerHour?: number;
   isActive: boolean;
   status: ResourceStatus;
   maintenanceReason?: string;
@@ -116,6 +120,8 @@ export interface SlotAvailability {
   hour: number;
   timeString: string;
   price: number;
+  withoutLightsPrice?: number;
+  withLightsPrice?: number;
   isBooked: boolean;
   isPast: boolean;
   isPendingHold?: boolean;
@@ -143,6 +149,7 @@ export interface Booking {
   playerName: string;
   playerPhone: string;
   playersCount: number;
+  withLights?: boolean;
   baseAmount?: number;
   platformCommission?: number;
   amount: number;

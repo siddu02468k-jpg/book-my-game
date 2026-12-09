@@ -43,6 +43,7 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
   const [resources, setResources] = useState<VenueResource[]>([]);
   const [selectedResourceId, setSelectedResourceId] = useState<string>('');
   const [duration, setDuration] = useState<number>(1);
+  const [withLights, setWithLights] = useState<boolean>(false);
   const [selectedStartHour, setSelectedStartHour] = useState<number | null>(null);
 
   const [playerName, setPlayerName] = useState<string>('');
@@ -70,6 +71,7 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
       setConfirmedBooking(null);
       setUtrInput('');
       setError(null);
+      setWithLights(false);
       setSelectedStartHour(null);
       const initialSport = venue.sports[0] || 'badminton';
       setSelectedSport(initialSport);
@@ -143,9 +145,9 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
         ? selectedResourceId
         : filteredResources[0]?.id;
     if (targetResId) {
-      fetchSlots(venue.id, selectedDate, targetResId);
+      fetchSlots(venue.id, selectedDate, targetResId, withLights);
     }
-  }, [venue?.id, selectedDate, selectedResourceId, normalizedSelectedSport, filteredResources.length]);
+  }, [venue?.id, selectedDate, selectedResourceId, normalizedSelectedSport, filteredResources.length, withLights]);
 
   if (!venue) return null;
 
@@ -154,11 +156,11 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
     selectedResource && selectedResource.isActive && selectedResource.status === 'active'
   );
 
-  const fetchSlots = async (venueId: string, date: string, resourceId?: string) => {
+  const fetchSlots = async (venueId: string, date: string, resourceId?: string, lights: boolean = false) => {
     try {
       setLoadingSlots(true);
       setError(null);
-      const data = await api.getVenueSlots(venueId, date, resourceId);
+      const data = await api.getVenueSlots(venueId, date, resourceId, lights);
       setSlots(data);
       setSelectedStartHour(null);
     } catch (err: any) {
@@ -224,6 +226,7 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
         playerName: playerName.trim(),
         playerPhone: playerPhone.trim(),
         playersCount,
+        withLights,
         paymentMethod: paymentChoice,
       });
 
@@ -343,6 +346,7 @@ export const SlotBookingModal: React.FC<SlotBookingModalProps> = ({
 🏟️ *Venue:* ${confirmedBooking.venueName}${confirmedBooking.resourceName ? `\n🏏 *Court / Resource:* ${confirmedBooking.resourceName}` : ''}
 📍 *Area:* ${confirmedBooking.venueArea}, Kurnool
 🏅 *Sport:* ${confirmedBooking.sportName}
+💡 *Lighting:* ${confirmedBooking.withLights ? 'With Floodlights' : 'Without Lights'}
 📅 *Date:* ${confirmedBooking.date}
 ⏰ *Slot:* ${confirmedBooking.startHour}:00 - ${confirmedBooking.endHour}:00 (${confirmedBooking.hours} hr)
 💰 *Amount:* ₹${confirmedBooking.amount} (${confirmedBooking.paymentStatus === 'paid' ? 'PAID ONLINE' : 'PAY AT VENUE'})
@@ -361,9 +365,24 @@ _Show this message to the venue operator upon arrival._`;
   const checkDate = new Date(`${selectedDate}T12:00:00Z`);
   const dayOfWeek = checkDate.getUTCDay();
   const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
-  const activeWeekdayPrice = selectedResource ? selectedResource.pricePerHour : venue.pricePerHour;
-  const activeWeekendPrice = selectedResource?.weekendPricePerHour ?? venue.weekendPricePerHour;
-  const currentHourlyRate = isWeekend && activeWeekendPrice ? activeWeekendPrice : activeWeekdayPrice;
+
+  const resolveTierRate = (res?: VenueResource, lights: boolean = withLights): number => {
+    const weekdayNoLights = res ? res.pricePerHour : venue.pricePerHour;
+    const weekendNoLights = res?.weekendPricePerHour ?? venue.weekendPricePerHour ?? weekdayNoLights;
+    const weekdayWithLights = res?.withLightsPricePerHour ?? venue.withLightsPricePerHour ?? weekdayNoLights;
+    const weekendWithLights =
+      res?.weekendWithLightsPricePerHour ??
+      (res?.withLightsPricePerHour !== undefined ? res.withLightsPricePerHour : venue.weekendWithLightsPricePerHour) ??
+      venue.withLightsPricePerHour ??
+      weekendNoLights;
+    if (lights && isWeekend) return weekendWithLights;
+    if (lights) return weekdayWithLights;
+    return isWeekend ? weekendNoLights : weekdayNoLights;
+  };
+
+  const withoutLightsRate = resolveTierRate(selectedResource, false);
+  const withLightsRate = resolveTierRate(selectedResource, true);
+  const currentHourlyRate = withLights ? withLightsRate : withoutLightsRate;
   const baseSlotAmount = currentHourlyRate * duration; // Turf Owner's full base price (e.g. ₹1,000)
   const platformFee = Math.round(baseSlotAmount * (venue.commissionRate || 0.05)); // 5% Platform Fee added on top (e.g. ₹50)
   const totalAmount = baseSlotAmount + platformFee; // Total customer pays (e.g. ₹1,050)
@@ -627,6 +646,12 @@ _Show this message to the venue operator upon arrival._`;
                     <span className="text-sport-400 font-bold capitalize">{confirmedBooking.sportName}</span>
                   </div>
                   <div className="flex justify-between">
+                    <span className="text-slate-400">Lighting</span>
+                    <span className="text-amber-300 font-bold">
+                      {confirmedBooking.withLights ? 'With Floodlights' : 'Without Lights'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
                     <span className="text-slate-400">Total Price</span>
                     <span className="text-white font-black">
                       ₹{confirmedBooking.amount}{' '}
@@ -732,8 +757,7 @@ _Show this message to the venue operator upon arrival._`;
                         const isMaintenance = resItem.status === 'maintenance';
                         const isDisabledRes = resItem.status === 'disabled' || (!resItem.isActive && !isMaintenance);
                         const isUnavailable = isMaintenance || isDisabledRes;
-                        const displayRate =
-                          isWeekend && resItem.weekendPricePerHour ? resItem.weekendPricePerHour : resItem.pricePerHour;
+                        const displayRate = resolveTierRate(resItem, withLights);
 
                         return (
                           <button
@@ -859,6 +883,67 @@ _Show this message to the venue operator upon arrival._`;
                       </button>
                     ))}
                   </div>
+                </div>
+              </div>
+
+              {/* Floodlights / Lighting Pricing Tier */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="text-xs font-black text-slate-300 uppercase tracking-wider">
+                    Turf Lighting ({isWeekend ? 'Weekend Rate' : 'Weekday Rate'})
+                  </label>
+                  <span className="text-[10px] text-slate-400">
+                    {isWeekend ? 'Sat / Sun pricing applied' : 'Mon–Fri pricing applied'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic();
+                      setWithLights(false);
+                    }}
+                    className={`p-3 rounded-2xl border text-left transition-all active:scale-95 ${
+                      !withLights
+                        ? 'bg-sport-500/15 border-sport-500 text-white shadow-glow-sm ring-1 ring-sport-500'
+                        : 'bg-[#16201b] border-[#1e2923] text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-black flex items-center space-x-1.5">
+                        <Sun className="w-3.5 h-3.5 text-sport-400" />
+                        <span>Without Lights</span>
+                      </span>
+                      <span className="text-xs font-black text-sport-400">₹{withoutLightsRate}/hr</span>
+                    </div>
+                    <span className="text-[10px] text-slate-400 block mt-0.5">
+                      {isWeekend ? 'Weekend daytime / no lights' : 'Weekday daytime / no lights'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic();
+                      setWithLights(true);
+                    }}
+                    className={`p-3 rounded-2xl border text-left transition-all active:scale-95 ${
+                      withLights
+                        ? 'bg-amber-500/15 border-amber-400 text-white shadow-glow-sm ring-1 ring-amber-400'
+                        : 'bg-[#16201b] border-[#1e2923] text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-black flex items-center space-x-1.5">
+                        <Moon className="w-3.5 h-3.5 text-amber-400" />
+                        <span>With Lights</span>
+                      </span>
+                      <span className="text-xs font-black text-amber-300">₹{withLightsRate}/hr</span>
+                    </div>
+                    <span className="text-[10px] text-slate-400 block mt-0.5">
+                      {isWeekend ? 'Weekend floodlights rate' : 'Weekday floodlights rate'}
+                    </span>
+                  </button>
                 </div>
               </div>
 
@@ -1048,7 +1133,9 @@ _Show this message to the venue operator upon arrival._`;
                     </div>
                   )}
                   <div className="flex justify-between items-center">
-                    <span className="text-slate-400">Court Slot Rate ({duration} hr)</span>
+                    <span className="text-slate-400">
+                      Court Slot Rate ({duration} hr • {isWeekend ? 'Weekend' : 'Weekday'} • {withLights ? 'With Lights' : 'No Lights'})
+                    </span>
                     <span className="text-white font-medium">₹{baseSlotAmount}</span>
                   </div>
                   <div className="flex justify-between items-center">

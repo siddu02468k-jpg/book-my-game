@@ -143,3 +143,51 @@ export function sanitizeBookingForResponse<T extends { guestAccessTokenHash?: st
   const { guestAccessTokenHash: _hash, ...safe } = booking;
   return safe;
 }
+
+export function isWeekendIstDate(dateStr: string): boolean {
+  const checkDate = new Date(`${dateStr}T12:00:00Z`);
+  const dayOfWeek = checkDate.getUTCDay();
+  return dayOfWeek === 0 || dayOfWeek === 6;
+}
+
+/**
+ * Resolves the authoritative hourly rate across Weekday/Weekend and Without/With Lights tiers,
+ * preferring resource-specific rates over venue-level fallbacks.
+ */
+export function resolveSlotHourlyRate(params: {
+  venue: {
+    pricePerHour: number;
+    weekendPricePerHour?: number;
+    withLightsPricePerHour?: number;
+    weekendWithLightsPricePerHour?: number;
+  };
+  resource?: {
+    pricePerHour: number;
+    weekendPricePerHour?: number;
+    withLightsPricePerHour?: number;
+    weekendWithLightsPricePerHour?: number;
+  };
+  date: string;
+  withLights?: boolean;
+}): { hourlyRate: number; isWeekend: boolean; withLights: boolean } {
+  const isWeekend = isWeekendIstDate(params.date);
+  const withLights = Boolean(params.withLights);
+  const r = params.resource;
+  const v = params.venue;
+
+  const weekdayNoLights = r?.pricePerHour ?? v.pricePerHour;
+  const weekendNoLights = r?.weekendPricePerHour ?? v.weekendPricePerHour ?? weekdayNoLights;
+  const weekdayWithLights = r?.withLightsPricePerHour ?? v.withLightsPricePerHour ?? weekdayNoLights;
+  const weekendWithLights =
+    r?.weekendWithLightsPricePerHour ??
+    (r?.withLightsPricePerHour !== undefined ? r.withLightsPricePerHour : v.weekendWithLightsPricePerHour) ??
+    v.withLightsPricePerHour ??
+    weekendNoLights;
+
+  let hourlyRate = weekdayNoLights;
+  if (withLights && isWeekend) hourlyRate = weekendWithLights;
+  else if (withLights) hourlyRate = weekdayWithLights;
+  else if (isWeekend) hourlyRate = weekendNoLights;
+
+  return { hourlyRate, isWeekend, withLights };
+}

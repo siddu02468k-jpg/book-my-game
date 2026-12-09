@@ -35,6 +35,20 @@ function validateResourceSportForVenue(
   return { ok: true, sportSlug: clean };
 }
 
+function parseOptionalHourlyPrice(
+  raw: unknown,
+  label: string
+): { ok: true; value?: number } | { ok: false; error: string } {
+  if (raw === undefined || raw === null || raw === '') {
+    return { ok: true, value: undefined };
+  }
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0 || num > 50000) {
+    return { ok: false, error: `Valid ${label} (₹1–₹50,000) is required.` };
+  }
+  return { ok: true, value: num };
+}
+
 export const getOwnerVenues = async (
   req: AuthenticatedRequest,
   res: Response,
@@ -70,6 +84,8 @@ export const addOwnerVenue = async (
       description,
       pricePerHour,
       weekendPricePerHour,
+      withLightsPricePerHour,
+      weekendWithLightsPricePerHour,
       openHour = 6,
       closeHour = 23,
       isIndoor = false,
@@ -111,6 +127,17 @@ export const addOwnerVenue = async (
         : price + 100;
     if (!Number.isFinite(wkPrice) || wkPrice <= 0 || wkPrice > 50000) {
       res.status(400).json({ success: false, error: 'Valid weekend hourly price is required.' });
+      return;
+    }
+
+    const lightsCheck = parseOptionalHourlyPrice(withLightsPricePerHour, 'weekday with-lights price');
+    if (!lightsCheck.ok) {
+      res.status(400).json({ success: false, error: lightsCheck.error });
+      return;
+    }
+    const wkLightsCheck = parseOptionalHourlyPrice(weekendWithLightsPricePerHour, 'weekend with-lights price');
+    if (!wkLightsCheck.ok) {
+      res.status(400).json({ success: false, error: wkLightsCheck.error });
       return;
     }
 
@@ -219,6 +246,14 @@ export const addOwnerVenue = async (
           sportSlug: sportCheck.sportSlug,
           pricePerHour: rPrice,
           weekendPricePerHour: Number.isFinite(rWkPrice) && rWkPrice > 0 ? rWkPrice : undefined,
+          withLightsPricePerHour:
+            item?.withLightsPricePerHour !== undefined && item?.withLightsPricePerHour !== ''
+              ? Number(item.withLightsPricePerHour)
+              : lightsCheck.value,
+          weekendWithLightsPricePerHour:
+            item?.weekendWithLightsPricePerHour !== undefined && item?.weekendWithLightsPricePerHour !== ''
+              ? Number(item.weekendWithLightsPricePerHour)
+              : wkLightsCheck.value,
           isActive: true,
           status: 'active',
           maintenanceWindows: [],
@@ -240,6 +275,8 @@ export const addOwnerVenue = async (
         description?.trim() || `Sports turf and hourly slot facility in ${String(area).trim()}, Kurnool.`,
       pricePerHour: price,
       weekendPricePerHour: wkPrice,
+      withLightsPricePerHour: lightsCheck.value,
+      weekendWithLightsPricePerHour: wkLightsCheck.value,
       openHour: openH,
       closeHour: closeH,
       isIndoor: Boolean(isIndoor),
@@ -311,6 +348,8 @@ export const updateOwnerVenue = async (
       description,
       pricePerHour,
       weekendPricePerHour,
+      withLightsPricePerHour,
+      weekendWithLightsPricePerHour,
       openHour,
       closeHour,
       isIndoor,
@@ -347,6 +386,24 @@ export const updateOwnerVenue = async (
         return;
       }
       updates.weekendPricePerHour = wp;
+    }
+
+    if (withLightsPricePerHour !== undefined) {
+      const lp = parseOptionalHourlyPrice(withLightsPricePerHour, 'weekday with-lights price');
+      if (!lp.ok) {
+        res.status(400).json({ success: false, error: lp.error });
+        return;
+      }
+      updates.withLightsPricePerHour = lp.value;
+    }
+
+    if (weekendWithLightsPricePerHour !== undefined) {
+      const wlp = parseOptionalHourlyPrice(weekendWithLightsPricePerHour, 'weekend with-lights price');
+      if (!wlp.ok) {
+        res.status(400).json({ success: false, error: wlp.error });
+        return;
+      }
+      updates.weekendWithLightsPricePerHour = wlp.value;
     }
 
     const nextOpen = openHour !== undefined ? Number(openHour) : existing.openHour;
@@ -1005,7 +1062,15 @@ export const createOwnerResource = async (
       return;
     }
 
-    const { name, sportSlug, pricePerHour, weekendPricePerHour, status } = req.body;
+    const {
+      name,
+      sportSlug,
+      pricePerHour,
+      weekendPricePerHour,
+      withLightsPricePerHour,
+      weekendWithLightsPricePerHour,
+      status,
+    } = req.body;
     const cleanName = String(name || '').trim();
     if (cleanName.length < 2 || cleanName.length > 80) {
       res.status(400).json({ success: false, error: 'Resource name must be 2–80 characters (e.g. Net 1, Court 2).' });
@@ -1016,12 +1081,19 @@ export const createOwnerResource = async (
       res.status(400).json({ success: false, error: 'Valid hourly price (₹1–₹50,000) is required.' });
       return;
     }
-    const wkPrice =
-      weekendPricePerHour !== undefined && weekendPricePerHour !== '' && weekendPricePerHour !== null
-        ? Number(weekendPricePerHour)
-        : undefined;
-    if (wkPrice !== undefined && (!Number.isFinite(wkPrice) || wkPrice <= 0 || wkPrice > 50000)) {
-      res.status(400).json({ success: false, error: 'Valid weekend hourly price (₹1–₹50,000) is required.' });
+    const wkCheck = parseOptionalHourlyPrice(weekendPricePerHour, 'weekend hourly price');
+    if (!wkCheck.ok) {
+      res.status(400).json({ success: false, error: wkCheck.error });
+      return;
+    }
+    const lightsCheck = parseOptionalHourlyPrice(withLightsPricePerHour, 'weekday with-lights price');
+    if (!lightsCheck.ok) {
+      res.status(400).json({ success: false, error: lightsCheck.error });
+      return;
+    }
+    const wkLightsCheck = parseOptionalHourlyPrice(weekendWithLightsPricePerHour, 'weekend with-lights price');
+    if (!wkLightsCheck.ok) {
+      res.status(400).json({ success: false, error: wkLightsCheck.error });
       return;
     }
 
@@ -1048,7 +1120,9 @@ export const createOwnerResource = async (
       name: cleanName,
       sportSlug: sportCheck.sportSlug,
       pricePerHour: price,
-      weekendPricePerHour: wkPrice,
+      weekendPricePerHour: wkCheck.value,
+      withLightsPricePerHour: lightsCheck.value,
+      weekendWithLightsPricePerHour: wkLightsCheck.value,
       isActive: validStatus === 'active',
       status: validStatus,
       maintenanceWindows: [],
@@ -1089,7 +1163,17 @@ export const updateOwnerResource = async (
       return;
     }
 
-    const { name, sportSlug, pricePerHour, weekendPricePerHour, status, isActive, maintenanceReason } = req.body;
+    const {
+      name,
+      sportSlug,
+      pricePerHour,
+      weekendPricePerHour,
+      withLightsPricePerHour,
+      weekendWithLightsPricePerHour,
+      status,
+      isActive,
+      maintenanceReason,
+    } = req.body;
     const updates: Partial<VenueResource> = {};
 
     if (name !== undefined) {
@@ -1117,16 +1201,28 @@ export const updateOwnerResource = async (
       updates.pricePerHour = price;
     }
     if (weekendPricePerHour !== undefined) {
-      if (weekendPricePerHour === '' || weekendPricePerHour === null) {
-        updates.weekendPricePerHour = undefined;
-      } else {
-        const wkPrice = Number(weekendPricePerHour);
-        if (!Number.isFinite(wkPrice) || wkPrice <= 0 || wkPrice > 50000) {
-          res.status(400).json({ success: false, error: 'Valid weekend hourly price (₹1–₹50,000) is required.' });
-          return;
-        }
-        updates.weekendPricePerHour = wkPrice;
+      const wkCheck = parseOptionalHourlyPrice(weekendPricePerHour, 'weekend hourly price');
+      if (!wkCheck.ok) {
+        res.status(400).json({ success: false, error: wkCheck.error });
+        return;
       }
+      updates.weekendPricePerHour = wkCheck.value;
+    }
+    if (withLightsPricePerHour !== undefined) {
+      const lightsCheck = parseOptionalHourlyPrice(withLightsPricePerHour, 'weekday with-lights price');
+      if (!lightsCheck.ok) {
+        res.status(400).json({ success: false, error: lightsCheck.error });
+        return;
+      }
+      updates.withLightsPricePerHour = lightsCheck.value;
+    }
+    if (weekendWithLightsPricePerHour !== undefined) {
+      const wkLightsCheck = parseOptionalHourlyPrice(weekendWithLightsPricePerHour, 'weekend with-lights price');
+      if (!wkLightsCheck.ok) {
+        res.status(400).json({ success: false, error: wkLightsCheck.error });
+        return;
+      }
+      updates.weekendWithLightsPricePerHour = wkLightsCheck.value;
     }
     if (status !== undefined) {
       if (!['active', 'disabled', 'maintenance'].includes(status)) {

@@ -150,6 +150,12 @@ export const VenueCard: React.FC<VenueCardProps> = ({ venue, onSelect }) => {
                 ₹{venue.weekendPricePerHour}/hr on weekends
               </span>
             )}
+            {venue.withLightsPricePerHour && (
+              <span className="text-[9px] text-sport-300/90 block">
+                With lights: ₹{venue.withLightsPricePerHour}/hr
+                {venue.weekendWithLightsPricePerHour ? ` (Wknd ₹${venue.weekendWithLightsPricePerHour})` : ''}
+              </span>
+            )}
           </div>
 
           <button

@@ -45,6 +45,7 @@ export const getVenueSlots = async (
     const venueId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     const date = (req.query.date as string) || getIstNowParts().dateStr;
     const resourceId = req.query.resourceId ? String(req.query.resourceId).trim() : undefined;
+    const withLights = req.query.withLights === 'true';
 
     if (!isValidDateString(date)) {
       res.status(400).json({ success: false, error: 'Invalid date parameter (expected YYYY-MM-DD).' });
@@ -60,8 +61,8 @@ export const getVenueSlots = async (
       return;
     }
 
-    const slots = await store.getVenueSlots(venueId, date, resourceId);
-    res.json({ success: true, venueId, resourceId, date, data: slots });
+    const slots = await store.getVenueSlots(venueId, date, resourceId, withLights);
+    res.json({ success: true, venueId, resourceId, withLights, date, data: slots });
   } catch (err) {
     next(err);
   }

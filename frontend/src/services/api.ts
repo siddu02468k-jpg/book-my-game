@@ -239,9 +239,15 @@ class ApiService {
     return res.data;
   }
 
-  public async getVenueSlots(venueId: string, date: string, resourceId?: string): Promise<SlotAvailability[]> {
+  public async getVenueSlots(
+    venueId: string,
+    date: string,
+    resourceId?: string,
+    withLights?: boolean
+  ): Promise<SlotAvailability[]> {
     const params = new URLSearchParams({ date });
     if (resourceId) params.set('resourceId', resourceId);
+    if (withLights !== undefined) params.set('withLights', String(withLights));
     const res = await this.request<{ success: boolean; data: SlotAvailability[] }>(
       `/api/venues/${venueId}/slots?${params.toString()}`
     );
@@ -259,6 +265,7 @@ class ApiService {
     playerName: string;
     playerPhone: string;
     playersCount: number;
+    withLights?: boolean;
     paymentMethod?: 'pay_at_venue' | 'upi' | 'razorpay';
     notes?: string;
   }): Promise<Booking> {
@@ -380,7 +387,14 @@ class ApiService {
 
   public async createOwnerResource(
     venueId: string,
-    data: { name: string; sportSlug?: string; pricePerHour: number; weekendPricePerHour?: number }
+    data: {
+      name: string;
+      sportSlug?: string;
+      pricePerHour: number;
+      weekendPricePerHour?: number;
+      withLightsPricePerHour?: number;
+      weekendWithLightsPricePerHour?: number;
+    }
   ): Promise<{ success: boolean; message: string; data: VenueResource }> {
     return await this.request(`/api/owner/venues/${venueId}/resources`, {
       method: 'POST',
